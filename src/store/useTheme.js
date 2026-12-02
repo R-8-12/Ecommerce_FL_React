@@ -18,8 +18,11 @@ const useThemeStore = create((set, get) => ({
       updateDocumentClass(isDark);
     }
     
-    
-    localStorage.setItem('anand-mobiles-theme', theme);
+    // Only store the theme mode if user manually sets it
+    // Don't store automatic theme changes from admin customizations
+    if (theme === 'light' || theme === 'dark' || theme === 'system') {
+      localStorage.setItem('anand-mobiles-theme', theme);
+    }
   },
   
   
@@ -60,8 +63,8 @@ const updateDocumentClass = (isDark) => {
 
 if (typeof window !== 'undefined') {
   const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-  mediaQuery.addEventListener('change', (e) => {
-    const { theme, setTheme } = useThemeStore.getState();
+  mediaQuery.addEventListener('change', (_e) => {
+    const { theme } = useThemeStore.getState();
     if (theme === 'system') {
       useThemeStore.getState().setTheme('system');
     }

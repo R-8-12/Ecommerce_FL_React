@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import api from "../services/api";
-import { useUnifiedAuthStoreImproved } from "./unifiedAuthStoreImproved";
+import { useAuthStore } from "./useAuth";
 import toast from "react-hot-toast";
 
 export const useCartStore = create(
@@ -19,8 +19,12 @@ export const useCartStore = create(
           set({ isLoading: true, error: null });
 
           // Check if user is authenticated
-          const isAuthenticated = useUnifiedAuthStoreImproved.getState().isAuthenticated;
-
+          const isAuthenticated = useAuthStore.getState().isAuthenticated;
+          // // If authenticated, fetch cart from server
+          // if( isAuthenticated && get().items.length > 0) {
+          //   console.log("Using cached cart items");
+          //   return get().items;
+          // }
           if (isAuthenticated) {
             const response = await api.get("/users/cart/");
             const cartItems = response.data.cart.map((item) => ({
@@ -64,7 +68,9 @@ export const useCartStore = create(
       addItem: async (product, quantity = 1) => {
         try {
           set({ isLoading: true, error: null });
-          const isAuthenticated = useUnifiedAuthStoreImproved.getState().isAuthenticated;
+          const isAuthenticated = useAuthStore.getState().isAuthenticated;
+          
+          
           if (isAuthenticated) {
             // Send to server first
             await api.post(`/users/cart/add/${product.id}/`, {
@@ -122,8 +128,8 @@ export const useCartStore = create(
       removeItem: async (itemId) => {
         try {
           set({ isLoading: true, error: null });
-          const isAuthenticated = useUnifiedAuthStoreImproved.getState().isAuthenticated;
-
+          const isAuthenticated = useAuthStore.getState().isAuthenticated;
+          
           if (isAuthenticated) {
             // Remove from server first using item_id
             const response = await api.delete(`/users/cart/remove/${itemId}/`);
@@ -170,7 +176,7 @@ export const useCartStore = create(
       updateQuantity: async (itemId, quantity) => {
         try {
           set({ isLoading: true, error: null });
-          const isAuthenticated = useUnifiedAuthStoreImproved.getState().isAuthenticated;
+          const isAuthenticated = useAuthStore.getState().isAuthenticated;
 
           if (quantity <= 0) {
             // Call removeItem if quantity is zero or negative
@@ -183,7 +189,7 @@ export const useCartStore = create(
             const { items } = get();
             const item = items.find((item) => item.item_id === itemId);
             if (item) {
-              await api.delete(`/users/cart/remove/${itemId}/`);
+              //await api.delete(`/users/cart/remove/${itemId}/`);
               await api.post(`/users/cart/add/${item.id}/`, {
                 quantity,
                 variant_id: item.variant_id || null,
@@ -217,7 +223,7 @@ export const useCartStore = create(
       clearCart: async () => {
         try {
           set({ isLoading: true, error: null });
-          const isAuthenticated = useUnifiedAuthStoreImproved.getState().isAuthenticated;
+          const isAuthenticated = useAuthStore.getState().isAuthenticated;
           if (isAuthenticated) {
             // Clear server cart by removing each item using item_id
             const { items } = get();

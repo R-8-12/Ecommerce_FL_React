@@ -11,7 +11,7 @@ import {
 import Button from "../ui/Button";
 import { useCartStore } from "../../store/useCart";
 import { useWishlistStore } from "../../store/useWishlist";
-import { useUnifiedAuthStoreImproved } from "../../store/unifiedAuthStoreImproved";
+import { useAuthStore } from "../../store/useAuth";
 import { useNavigate } from "react-router-dom";
 import { ROUTES } from "../../utils/constants";
 import {
@@ -29,7 +29,7 @@ const ProductActionsIntegrated = ({ product, quantity = 1 }) => {
     isInWishlist,
     error: wishlistError,
   } = useWishlistStore();
-  const { isAuthenticated } = useUnifiedAuthStoreImproved();
+  const { isAuthenticated } = useAuthStore();
   const navigate = useNavigate();
   const [isProcessing, setIsProcessing] = useState(false);
 

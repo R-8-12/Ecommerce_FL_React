@@ -1,8 +1,9 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import api from "../services/api";
-import { useUnifiedAuthStoreImproved } from "./unifiedAuthStoreImproved";
+import { useAuthStore } from "./useAuth";
 import toast from "react-hot-toast";
+import { awardCoins } from "../utils/gamificationUtils";
 
 export const useWishlistStore = create(
   persist(
@@ -17,7 +18,7 @@ export const useWishlistStore = create(
           set({ isLoading: true, error: null });
 
           // Check if user is authenticated
-          const isAuthenticated = useUnifiedAuthStoreImproved.getState().isAuthenticated;
+          const isAuthenticated = useAuthStore.getState().isAuthenticated;
 
           if (isAuthenticated) {
             const response = await api.get("/users/wishlist/");
@@ -58,7 +59,7 @@ export const useWishlistStore = create(
       addItem: async (product) => {
         try {
           set({ isLoading: true, error: null });
-          const isAuthenticated = useUnifiedAuthStoreImproved.getState().isAuthenticated;
+          const isAuthenticated = useAuthStore.getState().isAuthenticated;
 
           // Check if item already exists to prevent redundant API calls
           const { items } = get();
@@ -80,6 +81,12 @@ export const useWishlistStore = create(
             items: [...items, product],
             isLoading: false,
           });
+          
+          // Award coins for adding to wishlist (only for authenticated users)
+          if (isAuthenticated) {
+            awardCoins('wishlist');
+          }
+          
           toast.success("Item added to wishlist");
           return true;
         } catch (error) {
@@ -96,7 +103,7 @@ export const useWishlistStore = create(
       removeItem: async (itemId) => {
         try {
           set({ isLoading: true, error: null });
-          const isAuthenticated = useUnifiedAuthStoreImproved.getState().isAuthenticated;
+          const isAuthenticated = useAuthStore.getState().isAuthenticated;
 
           if (isAuthenticated) {
             // Remove from server first using item_id
@@ -150,7 +157,7 @@ export const useWishlistStore = create(
       clearWishlist: async () => {
         try {
           set({ isLoading: true, error: null });
-          const isAuthenticated = useUnifiedAuthStoreImproved.getState().isAuthenticated;
+          const isAuthenticated = useAuthStore.getState().isAuthenticated;
           if (isAuthenticated) {
             // Clear server wishlist by removing each item using item_id
             const { items } = get();

@@ -33,14 +33,23 @@ import {
   ShippingDeliveryPolicy,
   WarrantyPolicy,
 } from "./pages/Policy";
-import { useUnifiedAuthStoreImproved } from "./store/unifiedAuthStoreImproved";
+import { useAuthStore } from "./store/useAuth";
 import { useAdminAuthStore } from "./store/Admin/useAdminAuth";
 import useThemeStore from "./store/useTheme";
+import useFrontendCacheStore from "./store/useFrontendCacheStore";
 import { loadCustomColors } from "./utils/colorUtils";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
 import AdminLayout from "./components/Admin/AdminLayout";
 import { DeliveryAuthGuard } from "./components/Delivery";
+
+// 🔐 RBAC Components
+import { CustomerOnlyRoute, AdminOnlyRoute, DeliveryPartnerOnlyRoute, PublicRoute, GuestOnlyRoute, AuthenticatedOnlyRoute } from "./components/auth/RoleGuards";
+import RoleBasedRouteGuard from "./components/auth/RoleBasedRouteGuard";
+import AdminRouteHandler from "./components/auth/AdminRouteHandler";
+import DeliveryRouteHandler from "./components/auth/DeliveryRouteHandler";
+import RoleBasedRedirect from "./components/auth/RoleBasedRedirect";
+
 import {
   PartnerLogin,
   PartnerRegister,
@@ -64,18 +73,27 @@ import {
   AdminContent,
   AdminDeliveryPartners,
 } from "./pages/Admin";
+import AdminProfile from "./pages/Admin/AdminProfile";
 
 // 🔐 NEW: Unified RBAC System Components
-import UnifiedRegistrationImproved from "./pages/UnifiedRegistrationImproved";
-import UnifiedLoginImproved from "./pages/UnifiedLoginImproved";
-import ProtectedRoute, { UnauthorizedPage, RoleBasedRedirect } from "./components/ProtectedRoute";
+import UnifiedRegistration from "./components/auth/UnifiedRegistration";
+import UnifiedLogin from "./pages/UnifiedLogin";
+import UnifiedDashboardRouter from "./components/UnifiedDashboardRouter";
+import ProtectedRoute, { UnauthorizedPage } from "./components/ProtectedRoute";
 
 import AdminSellPhone from "./pages/Admin/AdminSellPhone";
 import FirebaseOptimizationTest from "./components/FirebaseOptimizationTest";
 import FirebaseOptimizationMonitor from "./components/FirebaseOptimizationMonitor";
+import FirebaseOptimizationValidator from "./components/FirebaseOptimizationValidator";
 import FirebaseSetup from "./components/FirebaseSetup";
-import AdminAuthDebugger from "./components/AdminAuthDebugger";
+
 import ErrorBoundary from "./components/ErrorBoundary";
+import Page404 from "./pages/Page404";
+import GamificationIntegration from "./components/gamification/GamificationIntegration";
+
+// Import debug components (only loaded in development)
+import { AuthDebugger} from './imports/debugComponents';
+import GamificationDashboard from "./pages/GamificationDashboard";
 
 // Layout component that will be used across all pages
 const Layout = () => {
@@ -98,27 +116,24 @@ const Layout = () => {
 };
 
 const App = () => {
-  const { isAuthenticated, checkAuthStatus } = useUnifiedAuthStoreImproved();
-  const { isAuthenticated: isAdminAuthenticated, checkAdminAuthStatus } =
-    useAdminAuthStore();
+  const { checkAuthStatus, isAuthenticated } = useAuthStore();
+  const { checkAdminAuthStatus, isAuthenticated: isAdminAuth } = useAdminAuthStore();
   const { initializeTheme } = useThemeStore();
+  const { fetchBanners } = useFrontendCacheStore();
 
   // Initialize products and authentication
   React.useEffect(() => {
     const initializeStore = async () => {
       try {
-        // Initialize theme first
+        // Initialize theme system (without loading theme data from API)
         initializeTheme();
         
-        // Load theme from backend and apply (with better error handling)
+        // Load theme from cache/localStorage if available (no API call needed)
         try {
-          const themeService = await import('./services/themeService');
-          await themeService.default.loadAndApplyTheme();
-          console.log('Theme loaded successfully from backend');
-        } catch (error) {
-          console.log('Theme service failed, loading custom colors from localStorage:', error.message);
-          // Fallback to localStorage custom colors
           loadCustomColors();
+          console.log('Theme loaded from cache/localStorage');
+        } catch (error) {
+          console.log('Theme fallback loaded:', error.message);
         }
         
         // Initialize authentication state from localStorage
@@ -131,13 +146,8 @@ const App = () => {
         const { useProductStore } = await import("./store/useProduct");
         await useProductStore.getState().fetchProducts();
 
-        // Initialize page content store - fetch available pages
-        const { usePageContentStore } = await import(
-          "./store/usePageContentStore"
-        );
-        await usePageContentStore.getState().fetchAvailablePages();
-        
-        console.log('App initialization completed successfully');
+        // Page content now comes from cache - no API call
+        console.log('App initialization completed with centralized caching');
       } catch (error) {
         console.error('App initialization failed:', error);
       }
@@ -150,6 +160,13 @@ const App = () => {
   useEffect(() => {
     initializeTheme();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  
+  // Refresh banners when authentication state changes
+  useEffect(() => {
+    // When auth state changes, force refresh the banners
+    console.log('Auth state changed, refreshing banners...');
+    fetchBanners('homepage');
+  }, [isAuthenticated, isAdminAuth, fetchBanners]);
 
   return (
     <ErrorBoundary>
@@ -162,20 +179,47 @@ const App = () => {
             }}
           />
           <Routes>
-        {/* 🔐 NEW: Improved Unified RBAC Authentication Routes */}
-        <Route path="/unified-signup" element={<UnifiedRegistrationImproved />} />
-        <Route path="/unified-login" element={<UnifiedLoginImproved />} />
+        {/* 🔐 NEW: Unified RBAC Authentication Routes - Guest Only */}
+        <Route 
+          path="/unified-signup" 
+          element={
+            <GuestOnlyRoute>
+              <UnifiedRegistration />
+            </GuestOnlyRoute>
+          } 
+        />
+        <Route 
+          path="/unified-login" 
+          element={
+            <GuestOnlyRoute>
+              <UnifiedLogin />
+            </GuestOnlyRoute>
+          } 
+        />
+        <Route path="/dashboard" element={
+          <ProtectedRoute>
+            <UnifiedDashboardRouter />
+          </ProtectedRoute>
+        } />
         <Route path="/unauthorized" element={<UnauthorizedPage />} />
         <Route path="/rbac-redirect" element={<RoleBasedRedirect />} />
 
-        {/* 🔄 LEGACY: Backward Compatibility Auth Routes */}
+        {/* 🔄 LEGACY: Backward Compatibility Auth Routes - Guest Only */}
         <Route
           path="/signup"
-          element={!isAuthenticated ? <SignUp /> : <Navigate to="/" />}
+          element={
+            <GuestOnlyRoute>
+              <SignUp />
+            </GuestOnlyRoute>
+          }
         />
         <Route
           path="/login"
-          element={!isAuthenticated ? <Login /> : <Navigate to="/" />}
+          element={
+            <GuestOnlyRoute>
+              <Login />
+            </GuestOnlyRoute>
+          }
         />
         
         {/* Firebase Setup Route (Development) */}
@@ -183,266 +227,367 @@ const App = () => {
           path="/firebase-setup" 
           element={<FirebaseSetup />} 
         />
-        {/* Delivery Partner Routes - keeping these outside the main Layout */}
+        {/* Delivery Partner Routes - RBAC Protected */}
         <Route path="/delivery">
-          {/* Public delivery routes */}
-          <Route path="login" element={<PartnerLogin />} />
-          <Route path="register" element={<PartnerRegister />} />
-          <Route path="admin-verify" element={<AdminVerify />} />
+          {/* Public delivery routes - Guest Only */}
+          <Route 
+            path="login" 
+            element={
+              <GuestOnlyRoute>
+                <PartnerLogin />
+              </GuestOnlyRoute>
+            } 
+          />
+          <Route 
+            path="register" 
+            element={
+              <GuestOnlyRoute>
+                <PartnerRegister />
+              </GuestOnlyRoute>
+            } 
+          />
 
           {/* Protected Delivery Partner Routes */}
           <Route
             path="dashboard"
             element={
-              <DeliveryAuthGuard>
-                <DeliveryDashboard />
-              </DeliveryAuthGuard>
+              <DeliveryPartnerOnlyRoute>
+                <DeliveryRouteHandler>
+                  <DeliveryDashboard />
+                </DeliveryRouteHandler>
+              </DeliveryPartnerOnlyRoute>
             }
           />
           <Route
             path="assignments"
             element={
-              <DeliveryAuthGuard>
-                <DeliveryAssignmentList />
-              </DeliveryAuthGuard>
+              <DeliveryPartnerOnlyRoute>
+                <DeliveryRouteHandler>
+                  <DeliveryAssignmentList />
+                </DeliveryRouteHandler>
+              </DeliveryPartnerOnlyRoute>
             }
           />
           <Route
             path="update/:id"
             element={
-              <DeliveryAuthGuard>
-                <DeliveryStatusUpdate />
-              </DeliveryAuthGuard>
+              <DeliveryPartnerOnlyRoute>
+                <DeliveryRouteHandler>
+                  <DeliveryStatusUpdate />
+                </DeliveryRouteHandler>
+              </DeliveryPartnerOnlyRoute>
             }
           />
           <Route
             path="status-update"
             element={
-              <DeliveryAuthGuard>
+              <DeliveryPartnerOnlyRoute>
                 <DeliveryStatusUpdate />
-              </DeliveryAuthGuard>
+              </DeliveryPartnerOnlyRoute>
             }
           />
           <Route
             path="history"
             element={
-              <DeliveryAuthGuard>
+              <DeliveryPartnerOnlyRoute>
                 <DeliveryHistory />
-              </DeliveryAuthGuard>
+              </DeliveryPartnerOnlyRoute>
             }
           />
           <Route
             path="settings"
             element={
-              <DeliveryAuthGuard>
+              <DeliveryPartnerOnlyRoute>
                 <DeliverySettings />
-              </DeliveryAuthGuard>
+              </DeliveryPartnerOnlyRoute>
             }
           />
 
-          {/* Admin verification route for delivery partners */}
+          {/* Admin verification route for delivery partners - Admin Only */}
+          <Route
+            path="admin-verify"
+            element={
+              <AdminOnlyRoute redirectTo="/admin/login">
+                <AdminVerify />
+              </AdminOnlyRoute>
+            }
+          />
           <Route
             path="verification"
             element={
-              isAdminAuthenticated ? (
+              <AdminOnlyRoute redirectTo="/admin/login">
                 <AdminVerify />
-              ) : (
-                <Navigate to="/admin/login" />
-              )
+              </AdminOnlyRoute>
             }
           />
         </Route>
-        {/* Public Routes with Layout */}
+        {/* Public Routes with Layout (guests and authenticated users) */}
         <Route element={<Layout />}>
-          <Route path="/" element={<Home />} />
-          <Route path="/products" element={<ProductList />} />
-          <Route path="/products/:id" element={<Product />} />
-          <Route path="/category/:category" element={<ProductList />} />
-          <Route path="/cart" element={<Cart />} />
-          <Route path="/wishlist" element={<Wishlist />} />
-          <Route path="/orders" element={<OrderStatus />} />
-          <Route path="/order-tracking" element={<OrderTracking />} />
-          <Route path="/order-tracking/:id" element={<OrderTrackingDetail />} />
-          <Route path="/search" element={<SearchResults />} />
-          <Route path="/dynamic-page" element={<DynamicPage />} />
-          {/* Footer Pages */}
-          <Route path="/about" element={<About />} />
-          <Route path="/contact" element={<Contact />} />
-          <Route path="/track-order" element={<TrackOrder />} />
-          <Route path="/bulk-order" element={<BulkOrder />} />
-          <Route path="/terms-conditions" element={<TermsConditions />} />
+          {/* Homepage - accessible to guests, customers, and admins */}
+          <Route
+            path="/"
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <AdminRouteHandler>
+                  <Home />
+                </AdminRouteHandler>
+              </RoleBasedRouteGuard>
+            }
+          />
+          
+          {/* Product browsing - accessible to all */}
+          <Route 
+            path="/products" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <ProductList />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/products/:id" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <Product />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/category/:category" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <ProductList />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/search" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <SearchResults />
+              </RoleBasedRouteGuard>
+            } 
+          />
+
+          {/* Customer-only routes - require authentication */}
+          <Route 
+            path="/cart" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "admin"]} redirectTo="/login" requireAuth={true}>
+                <Cart />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/wishlist" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "admin"]} redirectTo="/login" requireAuth={true}>
+                <Wishlist />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/orders" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "admin"]} redirectTo="/login" requireAuth={true}>
+                <OrderStatus />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/order-tracking" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "admin"]} redirectTo="/login" requireAuth={true}>
+                <OrderTracking />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/order-tracking/:id" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "admin"]} redirectTo="/login" requireAuth={true}>
+                <OrderTrackingDetail />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/gamification" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "admin"]} redirectTo="/login" requireAuth={true}>
+                <GamificationDashboard />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/profile" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "admin"]} redirectTo="/login" requireAuth={true}>
+                <Account />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/profile/:section" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "admin"]} redirectTo="/login" requireAuth={true}>
+                <Account />
+              </RoleBasedRouteGuard>
+            } 
+          />
+
+          {/* Authenticated user routes (customers and admins) */}
+          <Route 
+            path="/track-order" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "admin"]} redirectTo="/login">
+                <TrackOrder />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/bulk-order" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "admin"]} redirectTo="/login">
+                <BulkOrder />
+              </RoleBasedRouteGuard>
+            } 
+          />
+
+          {/* Public information pages - accessible to all */}
+          <Route 
+            path="/about" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <About />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/contact" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <Contact />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/our-stores" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <OurStores />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          
+          {/* Policy pages - accessible to all */}
+          <Route 
+            path="/terms-conditions" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <TermsConditions />
+              </RoleBasedRouteGuard>
+            } 
+          />
           <Route
             path="/cancellation-refund-policy"
-            element={<CancellationRefundPolicy />}
-          />{" "}
-          <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <CancellationRefundPolicy />
+              </RoleBasedRouteGuard>
+            }
+          />
+          <Route 
+            path="/privacy-policy" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <PrivacyPolicy />
+              </RoleBasedRouteGuard>
+            } 
+          />
           <Route
             path="/shipping-delivery-policy"
-            element={<ShippingDeliveryPolicy />}
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <ShippingDeliveryPolicy />
+              </RoleBasedRouteGuard>
+            }
           />
-          <Route path="/our-stores" element={<OurStores />} />
-          <Route path="/warranty-policy" element={<WarrantyPolicy />} />
-          {/* Account Routes */}
-          <Route path="/profile" element={<Account />} />
-          <Route path="/profile/:section" element={<Account />} />
-          {/* Dynamic Content Pages - Custom pages created by admin */}
-          {/* This must be placed after all other specific routes to avoid conflicts */}
-          <Route path="/:pagePath" element={<DynamicPage />} />
+          <Route 
+            path="/warranty-policy" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <WarrantyPolicy />
+              </RoleBasedRouteGuard>
+            } 
+          />
+
+          {/* Dynamic pages - accessible to all */}
+          <Route 
+            path="/dynamic-page" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <DynamicPage />
+              </RoleBasedRouteGuard>
+            } 
+          />
+          <Route 
+            path="/:pagePath" 
+            element={
+              <RoleBasedRouteGuard allowedRoles={["customer", "guest", "admin"]}>
+                <DynamicPage />
+              </RoleBasedRouteGuard>
+            } 
+          />
         </Route>
-        {/* Admin Routes */}
+        {/* Admin Routes - RBAC Protected */}
         <Route
           path="/admin"
-          element={
-            <Navigate to={isAdminAuthenticated ? "/admin/dashboard" : "/admin/login"} />
-          }
+          element={<Navigate to="/admin/dashboard" />}
         />
         <Route
           path="/admin/login"
           element={
-            !isAdminAuthenticated ? (
+            <GuestOnlyRoute>
               <AdminLogin />
-            ) : (
-              <Navigate to="/admin/dashboard" />
-            )
+            </GuestOnlyRoute>
           }
         />
         <Route
           path="/admin/register"
           element={
-            !isAdminAuthenticated ? (
+            <GuestOnlyRoute>
               <AdminRegister />
-            ) : (
-              <Navigate to="/admin/dashboard" />
-            )
+            </GuestOnlyRoute>
           }
         />
-        <Route element={<AdminLayout />}>
-          <Route
-            path="/admin/dashboard"
-            element={
-              isAdminAuthenticated ? (
-                <AdminDashboard />
-              ) : (
-                <Navigate to="/admin/login" />
-              )
-            }
-          />
-          <Route
-            path="/admin/firebase-test"
-            element={
-              isAdminAuthenticated ? (
-                <FirebaseOptimizationTest />
-              ) : (
-                <Navigate to="/admin/login" />
-              )
-            }
-          />
-          <Route
-            path="/admin/firebase-monitor"
-            element={
-              isAdminAuthenticated ? (
-                <FirebaseOptimizationMonitor />
-              ) : (
-                <Navigate to="/admin/login" />
-              )
-            }
-          />
-          <Route
-            path="/admin/auth-debug"
-            element={<AdminAuthDebugger />}
-          />
-          <Route
-            path="/admin/products"
-            element={
-              isAdminAuthenticated ? (
-                <AdminProducts />
-              ) : (
-                <Navigate to="/admin/login" />
-              )
-            }
-          />
-          <Route
-            path="/admin/inventory"
-            element={
-              isAdminAuthenticated ? (
-                <AdminInventory />
-              ) : (
-                <Navigate to="/admin/login" />
-              )
-            }
-          />
-          <Route
-            path="/admin/orders"
-            element={
-              isAdminAuthenticated ? (
-                <AdminOrders />
-              ) : (
-                <Navigate to="/admin/login" />
-              )
-            }
-          />
-          <Route
-            path="/admin/users"
-            element={
-              isAdminAuthenticated ? (
-                <AdminUsers />
-              ) : (
-                <Navigate to="/admin/login" />
-              )
-            }
-          />
-          <Route
-            path="/admin/returns"
-            element={
-              isAdminAuthenticated ? (
-                <AdminReturns />
-              ) : (
-                <Navigate to="/admin/login" />
-              )
-            }
-          />
-          <Route
-            path="/admin/content"
-            element={
-              isAdminAuthenticated ? (
-                <AdminContent />
-              ) : (
-                <Navigate to="/admin/login" />
-              )
-            }
-          />
-          <Route
-            path="/admin/sell-phones"
-            element={
-              isAdminAuthenticated ? (
-                <AdminSellPhone />
-              ) : (
-                <Navigate to="/admin/login" />
-              )
-            }
-          />
-          <Route
-            path="/admin/reviews"
-            element={
-              isAdminAuthenticated ? (
-                <AdminReviews />
-              ) : (
-                <Navigate to="/admin/login" />
-              )
-            }
-          />
-          <Route
-            path="/admin/delivery-partners"
-            element={
-              isAdminAuthenticated ? (
-                <AdminDeliveryPartners />
-              ) : (
-                <Navigate to="/admin/login" />
-              )
-            }
-          />
+        
+        {/* Protected Admin Routes */}
+        <Route path="/admin" element={<AdminOnlyRoute><AdminLayout /></AdminOnlyRoute>}>
+          <Route path="dashboard" element={<AdminDashboard />} />
+          <Route path="firebase-test" element={<FirebaseOptimizationTest />} />
+          <Route path="firebase-monitor" element={<FirebaseOptimizationMonitor />} />
+          <Route path="firebase-validator" element={<FirebaseOptimizationValidator />} />
+          <Route path="products" element={<AdminProducts />} />
+          <Route path="inventory" element={<AdminInventory />} />
+          <Route path="orders" element={<AdminOrders />} />
+          <Route path="users" element={<AdminUsers />} />
+          <Route path="returns" element={<AdminReturns />} />
+          <Route path="content" element={<AdminContent />} />
+          <Route path="sell-phones" element={<AdminSellPhone />} />
+          <Route path="reviews" element={<AdminReviews />} />
+          <Route path="delivery-partners" element={<AdminDeliveryPartners />} />
+          <Route path="profile" element={<AdminProfile />} />
         </Route>
+        {/* Catch-all route for 404 Not Found */}
+        <Route path="*" element={<Page404 />} />
       </Routes>
+      {/* <AuthDebugPanel /> */}
+      
+      {/* Global Gamification Integration - provides modals for all pages */}
+      <GamificationIntegration />
+      
+      {/* Auth Debugger - only visible in development */}
+      {process.env.NODE_ENV === 'development' && <AuthDebugger />}
     </BrowserRouter>
     </SimpleThemeProvider>
     </ErrorBoundary>

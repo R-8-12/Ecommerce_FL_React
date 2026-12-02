@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState, useEffect, useCallback } from 'react';
+// eslint-disable-next-line no-unused-vars
+import { motion, AnimatePresence } from 'framer-motion'; // Used for JSX motion elements
 import {
   FiSun,
   FiMoon,
@@ -20,6 +21,7 @@ import {
 } from 'react-icons/fi';
 import { HexColorPicker } from 'react-colorful';
 import {useThemeStore} from '../../../store/Admin/useThemeStore';
+import useFrontendCacheStore from '../../../store/useFrontendCacheStore';
 import { adminApi } from '../../../services/api';
 import { loadCustomColors, applyColorsToDocument, getDefaultColors, saveCustomColors } from '../../../utils/colorUtils';
 import toast from 'react-hot-toast';
@@ -41,14 +43,15 @@ const ThemeManager = () => {
   const [copiedColor, setCopiedColor] = useState('');
   const [mode, setMode] = useState('light');
 
-  const { initializeTheme } = useThemeStore();
+  const { _initializeTheme } = useThemeStore();
+  const { updateTheme } = useFrontendCacheStore();
 
   // Load theme settings from backend
   useEffect(() => {
     loadThemeSettings();
-  }, []);
+  }, [loadThemeSettings]);
 
-  const loadThemeSettings = async () => {
+  const loadThemeSettings = useCallback(async () => {
     setIsLoading(true);
     try {
       // Try to load from backend first
@@ -60,7 +63,7 @@ const ThemeManager = () => {
         setMode(themeData.mode || 'light');
         applyColorsToDocument(themeData.colors);
       }
-    } catch (error) {
+    } catch {
       console.log('Backend theme not available, loading from localStorage');
       // Fallback to localStorage
       const savedColors = loadCustomColors();
@@ -74,7 +77,7 @@ const ThemeManager = () => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   const loadCurrentColorsFromCSS = () => {
     const root = document.documentElement;
@@ -137,6 +140,18 @@ const ThemeManager = () => {
       
       // Apply to document
       applyColorsToCSS(colors);
+      
+      // Update frontend cache to show changes immediately
+      const updatedTheme = {
+        primaryColor: colors.primary,
+        secondaryColor: colors.secondary,
+        successColor: colors.success,
+        errorColor: colors.error,
+        warningColor: colors.warning,
+        infoColor: colors.info,
+        mode: mode
+      };
+      updateTheme(updatedTheme);
       
       toast.success('Theme settings saved successfully!');
       

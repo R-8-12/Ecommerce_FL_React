@@ -3,8 +3,18 @@ import api from "../services/api";
 import { TOKEN_KEY, USER_KEY } from "../utils/constants";
 import { auth, provider } from "../firebase";
 import { signInWithPopup } from "firebase/auth";
+import { awardCoins, checkLoginStreakBonus } from "../utils/gamificationUtils";
 
-// Helper function to safely parse JSON from localStorage
+// Helper function to safely parse JSON from localStorag      // Prepare user data for consistent structure
+      // const userInfo = {
+      //   uid: data.user_id || user?.uid,
+      //   email: data.email || user?.email,
+      //   first_name: data.first_name || userData.first_name,
+      //   last_name: data.last_name || userData.last_name,
+      //   phone: data.phone_number || userData.phone_number || "",
+      //   auth_provider: 'google',
+      //   photoURL: user?.photoURL
+      // };
 const getStoredData = (key) => {
   try {
     const data = localStorage.getItem(key);
@@ -30,8 +40,34 @@ const storeData = (key, data) => {
 const persistAuthData = (token, userData) => {
   try {
     if (token) {
+      // Validate token format before storing
+      try {
+        const tokenParts = token.split('.');
+        if (tokenParts.length === 3) {
+          const payload = JSON.parse(atob(tokenParts[1]));
+          // Check for required fields
+          if (!payload.email) {
+            console.error('🚨 TOKEN ERROR: Missing email field in token payload');
+            console.log('Token payload:', payload);
+            throw new Error('Invalid token format: missing email field');
+          }
+          if (!payload.user_id) {
+            console.warn('⚠️ TOKEN WARNING: Missing user_id field in token payload');
+          }
+        } else {
+          console.error('🚨 TOKEN ERROR: Invalid token format (not a valid JWT)');
+          throw new Error('Invalid token format: not a valid JWT');
+        }
+      } catch (tokenError) {
+        console.error('🚨 TOKEN ERROR:', tokenError);
+        // If there's an error with the token format, don't store it
+        return false;
+      }
+      
+      // Store valid token
       localStorage.setItem(TOKEN_KEY, token);
     }
+    
     if (userData) {
       storeData(USER_KEY, userData);
     }
@@ -56,6 +92,28 @@ const clearAuthData = () => {
 const getInitialState = () => {
   const token = localStorage.getItem(TOKEN_KEY);
   const userData = getStoredData(USER_KEY);
+  
+  // Validate token format
+  if (token) {
+    try {
+      const tokenParts = token.split('.');
+      if (tokenParts.length === 3) {
+        const payload = JSON.parse(atob(tokenParts[1]));
+        if (!payload.email) {
+          console.error('Invalid token format (missing email field) - clearing token');
+          localStorage.removeItem(TOKEN_KEY);
+          return {
+            user: null,
+            isAuthenticated: false,
+            isLoading: false,
+            error: 'Invalid token format detected',
+          };
+        }
+      }
+    } catch (e) {
+      console.error('Error parsing token:', e);
+    }
+  }
 
   return {
     user: userData,
@@ -72,7 +130,7 @@ export const useAuthStore = create((set) => ({
       set({ isLoading: true, error: null });
 
       // Direct API call to login endpoint
-      const response = await api.post("/auth/login", {
+      const response = await api.post("/users/login", {
         email: credentials.email,
         password: credentials.password,
       });
@@ -98,13 +156,51 @@ export const useAuthStore = create((set) => ({
         isLoading: false,
       });
 
+      // Award gamification rewards for login
+      try {
+        await awardCoins('login');
+        const streakResult = await checkLoginStreakBonus();
+        
+        // Force refresh gamification data after login streak bonus
+        if (streakResult?.bonus_awarded) {
+          // Dispatch event to refresh gamification store
+          window.dispatchEvent(new CustomEvent('refreshGamification', { 
+            detail: { 
+              newBalance: streakResult.new_balance,
+              bonusAmount: streakResult.bonus_amount,
+              streakCount: streakResult.streak_count
+            } 
+          }));
+        }
+      } catch (gamificationError) {
+        console.error('Gamification error during login:', gamificationError);
+        // Don't block login success for gamification failures
+      }
+
       return data;
     } catch (error) {
+      let errorMessage = "Login failed. Please check your credentials.";
+      
+      if (error.response?.data?.error) {
+        const serverError = error.response.data.error;
+        const errorCode = error.response.data.code;
+        
+        // Handle specific error codes from backend
+        if (errorCode === 'CLOCK_SKEW_ERROR') {
+          errorMessage = "Clock synchronization issue detected. Please ensure your device clock is set to the correct time and try again.";
+        } else if (errorCode === 'TOKEN_EXPIRED') {
+          errorMessage = "Authentication session expired. Please try logging in again.";
+        } else if (errorCode === 'INVALID_TOKEN') {
+          errorMessage = "Invalid authentication. Please try logging in again.";
+        } else {
+          errorMessage = serverError;
+        }
+      } else if (error.response?.data?.detail) {
+        errorMessage = error.response.data.detail;
+      }
+      
       set({
-        error:
-          error.response?.data?.detail ||
-          error.response?.data?.error ||
-          "Login failed. Please check your credentials.",
+        error: errorMessage,
         isLoading: false,
       });
       throw error;
@@ -116,7 +212,7 @@ export const useAuthStore = create((set) => ({
 
       // Handle Google ID token signup
       if (userData.idToken) {
-        const response = await api.post("/auth/register", {
+        const response = await api.post("/users/signup", {
           idToken: userData.idToken,
         });
 
@@ -159,7 +255,7 @@ export const useAuthStore = create((set) => ({
       }
 
       // Direct API call to signup endpoint
-      const response = await api.post("/auth/register", requestData);
+      const response = await api.post("/users/signup", requestData);
       const data = response.data;
 
       // Prepare user data for consistent structure
@@ -181,35 +277,172 @@ export const useAuthStore = create((set) => ({
         isLoading: false,
       });
 
+      // Award gamification rewards for new signup
+      try {
+        await awardCoins('register');
+      } catch (gamificationError) {
+        console.error('Gamification error during signup:', gamificationError);
+        // Don't block signup success for gamification failures
+      }
+
       return data;
     } catch (error) {
+      let errorMessage = "Signup failed. Please try again.";
+      
+      if (error.response?.data?.error) {
+        const serverError = error.response.data.error;
+        const errorCode = error.response.data.code;
+        
+        // Handle specific error codes from backend
+        if (errorCode === 'CLOCK_SKEW_ERROR') {
+          errorMessage = "Clock synchronization issue detected. Please ensure your device clock is set to the correct time and try again.";
+        } else if (errorCode === 'TOKEN_EXPIRED') {
+          errorMessage = "Authentication session expired. Please try signing up again.";
+        } else if (errorCode === 'INVALID_TOKEN') {
+          errorMessage = "Invalid authentication. Please try signing up again.";
+        } else {
+          errorMessage = serverError;
+        }
+      } else if (error.response?.data?.detail) {
+        errorMessage = error.response.data.detail;
+      }
+      
       set({
-        error:
-          error.response?.data?.detail ||
-          error.response?.data?.error ||
-          "Signup failed. Please try again.",
+        error: errorMessage,
         isLoading: false,
       });
       throw error;
     }
   },
-  googleSignup: async () => {
+  googleSignup: async (customUserData = null) => {
     try {
       set({ isLoading: true, error: null });
 
-      // Sign in with Google popup
-      const result = await signInWithPopup(auth, provider);
-      const user = result.user;
-      const idToken = await user.getIdToken();
+      let userData, user, idToken;
 
-      // Use the regular signup function with idToken
-      return await useAuthStore.getState().signup({ idToken });
-    } catch (error) {
+      if (customUserData) {
+        // Use provided custom data (for OTP-verified Google users)
+        userData = {
+          ...customUserData,
+          // Ensure the field names match what the backend expects for idToken flow
+          firstName: customUserData.first_name || customUserData.firstName,
+          lastName: customUserData.last_name || customUserData.lastName
+        };
+        console.log("Using custom Google user data:", { ...userData, idToken: '[REDACTED]' });
+        console.log("Full custom data structure:", JSON.stringify(customUserData, null, 2));
+      } else {
+        // Standard Google authentication flow
+        console.log("Starting Google authentication...");
+
+        // Configure popup options for better compatibility
+        const result = await signInWithPopup(auth, provider).catch((error) => {
+          console.error("Google popup error:", error);
+          if (error.code === 'auth/popup-blocked' || error.code === 'auth/popup-closed-by-user') {
+            throw new Error("Popup blocked or closed. Please allow popups and try again.");
+          }
+          throw error;
+        });
+
+        user = result.user;
+        console.log("Google authentication successful:", user.email);
+
+        // Get ID token
+        idToken = await user.getIdToken();
+        console.log("ID token obtained successfully");
+
+        // Prepare comprehensive user data for backend
+        userData = {
+          idToken: idToken,
+          email: user.email,
+          firstName: user.displayName?.split(' ')[0] || '',    // Regular signup expects firstName
+          lastName: user.displayName?.split(' ').slice(1).join(' ') || '',  // Regular signup expects lastName
+          phone_number: '',  // Add phone_number field for consistency
+          photoURL: user.photoURL,
+          uid: user.uid,
+          authProvider: 'google'
+        };
+
+        console.log("Sending data to backend:", { ...userData, idToken: '[REDACTED]' });
+      }
+
+      // For Google users, always use the regular signup endpoint
+      // The backend handles OTP verification through the otp_verified flag
+      let endpoint = "/users/signup";
+      console.log("Using Google signup endpoint:", endpoint);
+
+      // Direct API call with better error handling
+      console.log("About to send request to:", endpoint);
+      console.log("Request payload:", JSON.stringify(userData, null, 2));
+      const response = await api.post(endpoint, userData);
+      console.log("Backend response:", response.data);
+
+      const data = response.data;
+
+      // Prepare user data for consistent structure
+      const userInfo = {
+        uid: data.user_id || user?.uid,
+        email: data.email || user?.email,
+        first_name: data.first_name || userData.firstName || userData.first_name,
+        last_name: data.last_name || userData.lastName || userData.last_name,
+        phone: data.phone_number || userData.phone_number || "",
+        auth_provider: 'google',
+        photoURL: user?.photoURL
+      };
+
+      // Persist authentication data
+      persistAuthData(data.token, userInfo);
+
+      // Update store state
       set({
-        error:
-          error.response?.data?.detail ||
-          error.response?.data?.error ||
-          "Google signup failed. Please try again.",
+        user: userInfo,
+        isAuthenticated: true,
+        isLoading: false,
+      });
+
+      // Award gamification rewards for Google signup/login
+      try {
+        // Check if this is a new user (first signup) vs returning user (login)
+        if (data.is_new_user) {
+          await awardCoins('register');
+        } else {
+          await awardCoins('login');
+          await checkLoginStreakBonus();
+        }
+      } catch (gamificationError) {
+        console.error('Gamification error during Google auth:', gamificationError);
+        // Don't block authentication success for gamification failures
+      }
+
+      return data;
+    } catch (error) {
+      console.error("Google signup/login error:", error);
+      console.error("Error response:", error.response?.data);
+      console.error("Error status:", error.response?.status);
+      
+      let errorMessage = "Google authentication failed. Please try again.";
+      
+      if (error.response?.data?.error) {
+        const serverError = error.response.data.error;
+        const errorCode = error.response.data.code;
+        
+        // Handle specific error codes from backend
+        if (errorCode === 'CLOCK_SKEW_ERROR') {
+          errorMessage = "Clock synchronization issue detected. Please ensure your device clock is set to the correct time and try again.";
+        } else if (errorCode === 'TOKEN_EXPIRED') {
+          errorMessage = "Authentication session expired. Please try logging in again.";
+        } else if (errorCode === 'INVALID_TOKEN') {
+          errorMessage = "Invalid authentication. Please try logging in again.";
+        } else {
+          errorMessage = serverError;
+        }
+      } else if (error.message.includes("popup")) {
+        errorMessage = "Popup blocked or closed. Please allow popups and try again.";
+      } else if (error.code === 'auth/network-request-failed') {
+        errorMessage = "Network error. Please check your connection and try again.";
+      }
+
+      set({
+        error: errorMessage,
         isLoading: false,
       });
       throw error;

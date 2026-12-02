@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
   FiTrendingUp,
   FiUsers,
@@ -25,9 +25,9 @@ const OptimizedAdminDashboard = () => {
     if (!dashboard.loading && dashboard.stats.length === 0) {
       loadDashboardData(false);
     }
-  }, []);
+  }, [dashboard.loading, dashboard.stats.length, loadDashboardData]);
 
-  const loadDashboardData = async (forceRefresh = false) => {
+  const loadDashboardData = useCallback(async (forceRefresh = false) => {
     setRefreshing(true);
     try {
       await fetchDashboardData(forceRefresh);
@@ -37,7 +37,7 @@ const OptimizedAdminDashboard = () => {
     } finally {
       setRefreshing(false);
     }
-  };
+  }, [fetchDashboardData]);
 
   // OPTIMIZATION: Memoized stats calculation
   const dashboardStats = useMemo(() => {
@@ -341,7 +341,7 @@ const OptimizedAdminDashboard = () => {
 
       {/* Loading Overlay */}
       {dashboard.loading && (
-        <div className="fixed inset-0 bg-black bg-opacity-20 flex items-center justify-center z-50">
+        <div className="fixed inset-0 bg-black bg-opacity-20 backdrop-blur-md flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-6 flex items-center space-x-3">
             <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600"></div>
             <span>Loading dashboard data...</span>

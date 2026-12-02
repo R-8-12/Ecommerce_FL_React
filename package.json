@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:api": "node src/tests/run_api_tests.js"
   },
   "dependencies": {
     "@ckeditor/ckeditor5-build-classic": "^39.0.2",
@@ -19,16 +20,15 @@
     "@tinymce/tinymce-react": "^6.2.1",
     "axios": "^1.9.0",
     "firebase": "^11.8.0",
-    "framer-motion": "^12.10.5",
+    "framer-motion": "^12.23.12",
     "prop-types": "^15.8.1",
-    "react": "^19.1.0",
+    "react": "^18.3.1",
     "react-colorful": "^5.6.1",
-    "react-dom": "^19.1.0",
+    "react-dom": "^18.3.1",
     "react-hot-toast": "^2.5.2",
     "react-icons": "^5.5.0",
     "react-image-crop": "^11.0.10",
     "react-intersection-observer": "^9.16.0",
-    "react-quill": "^2.0.0",
     "react-router-dom": "^7.6.0",
     "tailwindcss": "^4.1.6",
     "zustand": "^5.0.4"

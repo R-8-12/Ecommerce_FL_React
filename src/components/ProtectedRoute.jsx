@@ -1,6 +1,6 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
-import { useUnifiedAuthStoreImproved } from '../store/unifiedAuthStoreImproved';
+import { useUnifiedAuthStore } from '../store/unifiedAuthStore';
 
 /**
  * 🛡️ Protected Route Component for Unified RBAC System
@@ -16,14 +16,11 @@ const ProtectedRoute = ({
   const { 
     isAuthenticated, 
     user, 
-    userRole, 
-    hasPermission 
-  } = useUnifiedAuthStoreImproved();
-
-  // Helper function to check if user has a specific role
-  const hasRole = (role) => {
-    return userRole === role;
-  };
+    userRole: _userRole, 
+    permissions: _permissions,
+    hasPermission,
+    hasRole 
+  } = useUnifiedAuthStore();
 
   // Check if user is authenticated
   if (!isAuthenticated || !user) {
@@ -56,7 +53,7 @@ const ProtectedRoute = ({
  * 🚫 Unauthorized Access Component
  */
 export const UnauthorizedPage = () => {
-  const { user, userRole, permissions } = useUnifiedAuthStoreImproved();
+  const { user, userRole, permissions } = useUnifiedAuthStore();
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -99,7 +96,7 @@ export const UnauthorizedPage = () => {
  * Automatically redirects users to their appropriate dashboard
  */
 export const RoleBasedRedirect = () => {
-  const { userRole, isAuthenticated } = useUnifiedAuthStoreImproved();
+  const { userRole, isAuthenticated } = useUnifiedAuthStore();
 
   if (!isAuthenticated) {
     return <Navigate to="/unified-login" replace />;

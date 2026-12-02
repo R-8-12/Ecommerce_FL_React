@@ -11,6 +11,10 @@ export const useAdminProducts = create((set, get) => ({
 
   // Fetch all products and initialize filtered list
   fetchProducts: async () => {
+    const { products } = get();
+    if (products.list && products.list.length > 0) {
+      return;
+    }
     set((state) => ({
       products: {
         ...state.products,
@@ -22,7 +26,7 @@ export const useAdminProducts = create((set, get) => ({
     try {
       const response = await adminApi.get("/admin/get_all_products");
       const products = response.data.products;
-
+      console.log(products)
       set({
         products: {
           list: products,
@@ -361,6 +365,15 @@ export const useAdminProducts = create((set, get) => ({
   // Upload product image
   uploadProductImage: async (imageFile) => {
     try {
+      // Check if admin is authenticated
+      const adminToken = localStorage.getItem("admin_token");
+      if (!adminToken) {
+        return {
+          success: false,
+          message: "Admin authentication required. Please log in as admin first.",
+        };
+      }
+
       const formData = new FormData();
       formData.append("image", imageFile);
 
@@ -387,12 +400,21 @@ export const useAdminProducts = create((set, get) => ({
         };
       }
     } catch (error) {
+      let errorMessage = "Failed to upload image";
+      
+      if (error.response?.status === 401) {
+        errorMessage = "Authentication failed. Please log in as admin and try again.";
+      } else if (error.response?.status === 400) {
+        errorMessage = error.response?.data?.error || "Invalid image file or request.";
+      } else if (error.response?.data?.error) {
+        errorMessage = error.response.data.error;
+      } else if (error.message) {
+        errorMessage = error.message;
+      }
+
       return {
         success: false,
-        message:
-          error.response?.data?.error ||
-          error.message ||
-          "Failed to upload image",
+        message: errorMessage,
       };
     }
   },

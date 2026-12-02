@@ -1,5 +1,5 @@
 import { Link, Outlet, useLocation } from "react-router-dom";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   FiHome,
   FiBox,
@@ -14,13 +14,32 @@ import {
   FiArrowLeft,
   FiTruck,
   FiSmartphone,
+  FiTool,
 } from "react-icons/fi";
 import NotificationBar from "./NotificationBar";
 import ThemeToggle from "../ui/ThemeToggle";
+import useFrontendCacheStore from "../../store/useFrontendCacheStore";
 
 const AdminLayout = () => {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
+  const { initializeCacheWithContext } = useFrontendCacheStore();
+  
+  // Initialize admin context cache on mount
+  useEffect(() => {
+    const initializeAdminCache = async () => {
+      try {
+        console.log('🛠️ Initializing admin context cache...');
+        await initializeCacheWithContext('admin');
+        console.log('✅ Admin cache initialized');
+      } catch (error) {
+        console.error('❌ Admin cache initialization failed:', error);
+      }
+    };
+
+    initializeAdminCache();
+  }, [initializeCacheWithContext]);
+  
   const navLinks = [
     {
       name: "Dashboard",
@@ -175,13 +194,48 @@ const AdminLayout = () => {
           className="p-4 border-t border-opacity-20"
           style={{ borderColor: "var(--border-dark)" }}
         >
+          {/* Admin Profile Link */}
+          <Link
+            to="/admin/profile"
+            className="flex items-center px-4 py-2 mb-2 rounded-md hover:bg-gray-700 hover:bg-opacity-30 transition-all duration-150 text-sm"
+            style={{ 
+              borderRadius: "var(--rounded-md)",
+              backgroundColor: location.pathname === "/admin/profile" ? "var(--brand-primary)" : "transparent",
+              color: location.pathname === "/admin/profile" ? "var(--text-on-brand)" : "var(--text-on-dark-bg)",
+            }}
+          >
+            <FiUsers size={20} />
+            {!collapsed && <span className="ml-3">My Profile</span>}
+          </Link>
+          
+          {/* API Debugger - Only in development mode */}
+          {process.env.NODE_ENV === 'development' && (
+            <Link
+              to="/admin/api-debugger"
+              className="flex items-center px-4 py-2 mb-2 rounded-md hover:bg-gray-700 hover:bg-opacity-30 transition-all duration-150 text-sm"
+              style={{ 
+                borderRadius: "var(--rounded-md)",
+                backgroundColor: location.pathname === "/admin/api-debugger" ? "var(--brand-primary)" : "transparent",
+                color: location.pathname === "/admin/api-debugger" ? "var(--text-on-brand)" : "var(--text-on-dark-bg)",
+              }}
+            >
+              <FiTool size={20} />
+              {!collapsed && <span className="ml-3">API Debugger</span>}
+            </Link>
+          )}
+          
+          {/* Visit Homepage Link */}
           <Link
             to="/"
             className="flex items-center px-4 py-2 rounded-md hover:bg-gray-700 hover:bg-opacity-30 transition-all duration-150 text-sm"
             style={{ borderRadius: "var(--rounded-md)" }}
+            onClick={() => {
+              // Set flag to allow admin to access homepage
+              sessionStorage.setItem('admin_visiting_homepage', 'true');
+            }}
           >
             <FiArrowLeft size={20} />
-            {!collapsed && <span className="ml-3">Back to Site</span>}
+            {!collapsed && <span className="ml-3">Visit Homepage</span>}
           </Link>
         </div>
       </aside>

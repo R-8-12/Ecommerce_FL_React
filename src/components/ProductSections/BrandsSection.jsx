@@ -1,19 +1,24 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { FiChevronLeft, FiChevronRight } from "react-icons/fi";
-import useBrandsStore from "../../store/Admin/useBrandsStore";
+import useFrontendCacheStore from "../../store/useFrontendCacheStore";
 
 const BrandsSection = () => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [visibleBrands, setVisibleBrands] = useState(6);
   
-  // Use the brands store
-  const { brands, loading, fetchBrands } = useBrandsStore();
+  // Use the centralized frontend cache store
+  const { getBrands, isLoading } = useFrontendCacheStore();
+  
+  // Get brands from cache (no API call needed)
+  const brands = getBrands();
+  const loading = isLoading('brands');
 
-  // Fetch brands on component mount
+  // No need for manual fetch - cache handles it automatically
   useEffect(() => {
-    fetchBrands();
-  }, [fetchBrands]);
+    // The cache initialization happens at app level
+    // This component just reads from cache
+  }, []);
 
   // Filter to get display brands (active brands, prioritizing featured ones)
   const displayBrands = React.useMemo(() => {
@@ -240,7 +245,7 @@ const BrandsSection = () => {
         {/* View All Brands Link */}
         <div className="text-center mt-8">
           <Link 
-            to="/brands"
+            to="/products"
             className="inline-flex items-center px-6 py-3 rounded-lg font-medium transition-all duration-300 hover:shadow-md hover:-translate-y-0.5"
             style={{ 
               backgroundColor: "var(--brand-primary)",

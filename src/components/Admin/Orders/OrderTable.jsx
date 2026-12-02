@@ -9,9 +9,12 @@ import {
   FiLoader,
   FiCreditCard,
   FiUser,
+  FiUserPlus,
 } from "react-icons/fi";
 import Button from "../../ui/Button";
 import useAdminStore from "../../../store/Admin/useAdminStore";
+import api from "../../../services/api";
+import { toast } from "react-hot-toast";
 
 // Order status badge component
 const StatusBadge = ({ status }) => {
@@ -70,37 +73,52 @@ const StatusBadge = ({ status }) => {
   );
 };
 
-// Customer name component that fetches user data
-const CustomerName = ({ userId }) => {
+// Customer display component that only fetches if needed
+const CustomerDisplay = ({ order }) => {
   const { getCachedUser } = useAdminStore();
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
+  // First try to get customer info from order data
+  const orderCustomerName = getCustomerName(order);
+  const orderCustomerEmail = getCustomerEmail(order);
+  
+  // Only fetch user data if we don't have sufficient info from order
+  const needsUserFetch = orderCustomerName.startsWith('User-') && orderCustomerEmail === 'No email';
+  
   useEffect(() => {
-    const fetchUser = async () => {
-      try {
-        const userData = await getCachedUser(userId);
-        setUser(userData);
-      } catch (error) {
-        console.error("Error fetching user:", error);
-        setUser(null);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchUser();
-  }, [userId, getCachedUser]);
+    if (needsUserFetch) {
+      setLoading(true);
+      const fetchUser = async () => {
+        try {
+          const userData = await getCachedUser(order.user_id);
+          setUser(userData);
+        } catch (error) {
+          console.error("Error fetching user:", error);
+          setUser(null);
+        } finally {
+          setLoading(false);
+        }
+      };
+      fetchUser();
+    }
+  }, [order.user_id, getCachedUser, needsUserFetch]);
 
   if (loading) {
     return <FiLoader className="animate-spin" size={14} />;
   }
 
-  const displayName = user
-    ? `${user.first_name || ""} ${user.last_name || ""}`.trim() ||
-      user.email ||
-      user.username
-    : `User-${userId.substring(0, 8)}`;
+  // Use order data first, fallback to fetched user data
+  let displayName = orderCustomerName;
+  let displayEmail = orderCustomerEmail;
+  
+  if (needsUserFetch && user) {
+    displayName = `${user.first_name || ""} ${user.last_name || ""}`.trim() ||
+                  user.email ||
+                  user.username ||
+                  orderCustomerName;
+    displayEmail = user.email || orderCustomerEmail;
+  }
 
   return (
     <>
@@ -111,16 +129,37 @@ const CustomerName = ({ userId }) => {
         {displayName}
       </div>
       <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
-        {userId.substring(0, 12)}...
+        {displayEmail !== 'No email' ? displayEmail : `${order.user_id.substring(0, 12)}...`}
       </div>
     </>
   );
 };
 
-// Helper function to get customer name from user_id (fallback)
-const getCustomerName = (userId) => {
-  return `User-${userId.substring(0, 8)}`;
+// Helper function to get customer name from order data
+const getCustomerName = (order) => {
+  // Use the user details from the order data if available
+  if (order.user_name && order.user_name !== 'Unknown') {
+    return order.user_name;
+  }
+  if (order.customer_name) {
+    return order.customer_name;
+  }
+  if (order.user_email && order.user_email !== 'Unknown') {
+    return order.user_email;
+  }
+  // Fallback to user ID
+  return `User-${order.user_id.substring(0, 8)}`;
 };
+
+// Helper function to get customer email
+const getCustomerEmail = (order) => {
+  return order.user_email && order.user_email !== 'Unknown' ? order.user_email : 'No email';
+};
+
+// Helper function to get customer phone
+/* const getCustomerPhone = (order) => {
+  return order.user_phone && order.user_phone !== 'Unknown' ? order.user_phone : 'No phone';
+}; */
 
 // Helper function to format date
 const formatDate = (dateString) => {
@@ -135,20 +174,93 @@ const formatDate = (dateString) => {
   }
 };
 
-const OrderTable = ({ onSelectOrder, statusFilter, searchQuery }) => {
-  const { orders } = useAdminStore();
-  const { list: orderList, loading } = orders;
+const OrderTable = ({ onSelectOrder, statusFilter, searchQuery, orders: propOrders, loading: propLoading }) => {
+  const { orders: storeOrders } = useAdminStore();
+  const [assigningOrder, setAssigningOrder] = useState(null);
+  const [deliveryPartners, setDeliveryPartners] = useState([]);
+  const [loadingPartners, setLoadingPartners] = useState(false);
+
+  // Fetch delivery partners
+  useEffect(() => {
+    const fetchDeliveryPartners = async () => {
+      setLoadingPartners(true);
+      try {
+        const adminToken = localStorage.getItem('admin_token');
+        const response = await api.get('/admin/partners/delivery/', {
+          headers: {
+            'Authorization': `Bearer ${adminToken}`,
+          },
+        });
+        setDeliveryPartners(response.data.partners || []);
+      } catch (error) {
+        console.error('Error fetching delivery partners:', error);
+        toast.error('Failed to load delivery partners');
+      } finally {
+        setLoadingPartners(false);
+      }
+    };
+
+    fetchDeliveryPartners();
+  }, []);
+
+  // Handle delivery partner assignment
+  const handleAssignPartner = async (order, partnerId) => {
+    if (!partnerId) return;
+    
+    setAssigningOrder(order.order_id);
+    try {
+      const adminToken = localStorage.getItem('admin_token');
+      const response = await api.post(
+        `/admin/users/${order.user_id}/orders/${order.order_id}/assign-partner/`,
+        { partner_id: partnerId },
+        {
+          headers: {
+            'Authorization': `Bearer ${adminToken}`,
+          },
+        }
+      );
+      
+      toast.success('Delivery partner assigned successfully!');
+      // Refresh the orders list or update the order in place
+      if (onSelectOrder) {
+        // Trigger a refresh by simulating re-selection
+        setTimeout(() => onSelectOrder(order), 1000);
+      }
+    } catch (error) {
+      console.error('Error assigning delivery partner:', error);
+      toast.error('Failed to assign delivery partner');
+    } finally {
+      setAssigningOrder(null);
+    }
+  };
+  
+  // Prioritize prop data over store data, but use store data as fallback
+  // Important: we now check if propOrders exists at all, not just if it has items
+  const { list: orderList, loading } = propOrders ? 
+    { list: propOrders, loading: propLoading } : 
+    { list: storeOrders?.list || [], loading: propLoading || storeOrders?.loading || false };
+    
+  // Debug logging for orders source
+  console.log("OrderTable rendering with:", {
+    "propOrders provided": propOrders ? "yes" : "no",
+    "propOrders length": propOrders?.length || 0,
+    "storeOrders length": storeOrders?.list?.length || 0,
+    "using": propOrders ? "props" : "store",
+    "final orderList length": orderList.length
+  });
 
   // Filter orders based on status and search query
   const filteredOrders = useMemo(() => {
     return orderList.filter((order) => {
       const matchesStatus =
         statusFilter === "all" || order.status === statusFilter;
-      const customerName = getCustomerName(order.user_id);
+      const customerName = getCustomerName(order);
+      const customerEmail = getCustomerEmail(order);
       const matchesSearch =
         !searchQuery ||
         order.order_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
         customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        customerEmail.toLowerCase().includes(searchQuery.toLowerCase()) ||
         order.user_id.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesStatus && matchesSearch;
     });
@@ -254,7 +366,7 @@ const OrderTable = ({ onSelectOrder, statusFilter, searchQuery }) => {
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <CustomerName userId={order.user_id} />
+                      <CustomerDisplay order={order} />
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div
@@ -316,6 +428,42 @@ const OrderTable = ({ onSelectOrder, statusFilter, searchQuery }) => {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right">
                       <div className="flex justify-end space-x-2">
+                        {/* Assign Delivery Partner Button */}
+                        {order.status !== 'delivered' && order.status !== 'cancelled' && !order.assigned_partner_id && (
+                          <div className="relative">
+                            <select
+                              className="p-2 text-xs rounded border border-gray-300 bg-white"
+                              onChange={(e) => handleAssignPartner(order, e.target.value)}
+                              value=""
+                              disabled={assigningOrder === order.order_id || loadingPartners}
+                              title="Assign Delivery Partner"
+                            >
+                              <option value="">
+                                {loadingPartners ? 'Loading...' : 'Assign Partner'}
+                              </option>
+                              {deliveryPartners.map((partner) => (
+                                <option key={partner.partner_id} value={partner.partner_id}>
+                                  {partner.name} - {partner.phone}
+                                </option>
+                              ))}
+                            </select>
+                            {assigningOrder === order.order_id && (
+                              <div className="absolute inset-0 flex items-center justify-center bg-white bg-opacity-75 rounded">
+                                <FiLoader className="animate-spin" size={16} />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        
+                        {/* Show assigned partner info */}
+                        {order.assigned_partner_id && (
+                          <div className="flex items-center text-xs text-green-600 bg-green-50 px-2 py-1 rounded">
+                            <FiUserPlus size={12} className="mr-1" />
+                            {order.assigned_partner_name || 'Assigned'}
+                          </div>
+                        )}
+                        
+                        {/* View Order Button */}
                         <button
                           className="p-2 rounded-full hover:bg-gray-100 transition-colors duration-200"
                           style={{ color: "var(--brand-primary)" }}

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import {
   FiSearch,
   FiShoppingCart,
@@ -8,16 +8,46 @@ import {
   FiMenu,
   FiX,
   FiCalendar,
+  FiSettings,
 } from "react-icons/fi";
 import { ROUTES } from "../utils/constants";
 import Logo from "./ui/Logo";
 import ThemeToggle from "./ui/ThemeToggle";
-import { useUnifiedAuthStoreImproved } from "../store/unifiedAuthStoreImproved";
+import { useAuthStore } from "../store/useAuth";
 import { useCartStore } from "../store/useCart";
 import { useWishlistStore } from "../store/useWishlist";
 import { Link, useNavigate } from "react-router-dom";
 import { useProductStore } from "../store/useProduct";
 import { useBannerStore } from "../store/Admin/useBannerStore";
+import { useAdminAuthStore } from "../store/Admin/useAdminAuth";
+import WalletComponent from "./gamification/WalletComponent";
+
+// FIX 1: Add a reusable 'useOutsideClick' hook for clean "click-outside" logic
+const useOutsideClick = (callback) => {
+  const ref = useRef();
+
+  useEffect(() => {
+    const handleClick = (event) => {
+      // Improved outside click detection
+      if (ref.current && !ref.current.contains(event.target)) {
+        // Check if click is on a navigation link - if so, delay the callback
+        if (event.target.closest('a[href]')) {
+          setTimeout(callback, 150);
+        } else {
+          callback();
+        }
+      }
+    };
+
+    document.addEventListener('mousedown', handleClick);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+    };
+  }, [ref, callback]);
+
+  return ref;
+};
+
 
 const Header = () => {
   const navigate = useNavigate();
@@ -27,12 +57,13 @@ const Header = () => {
   const desktopSuggestionsRef = useRef(null);
   const mobileSuggestionsRef = useRef(null);
   const cartWishlistInitialized = useRef(false);
-  const { isAuthenticated, user, logout } = useUnifiedAuthStoreImproved();
+  const { isAuthenticated } = useAuthStore();
   const { itemCount: cartItemCount, totalAmount, fetchCart } = useCartStore();
   const { items: wishlistItems, fetchWishlist } = useWishlistStore();
   const productsInitialized = useRef(false);
   const { searchProducts, fetchProducts } = useProductStore();
   const { getDropdownBanners } = useBannerStore();
+  const { isAuthenticated: isAdminAuth } = useAdminAuthStore();
   const [location, setLocation] = useState({
     city: "Bhopal",
     loading: false,
@@ -40,75 +71,124 @@ const Header = () => {
   });
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  
+  // FIX 2: Refactored state and handlers for a robust Mega Menu
   const [activeDropdown, setActiveDropdown] = useState(null);
+  const [closeTimer, setCloseTimer] = useState(null);
+
+  const closeDropdown = useCallback(() => {
+    setActiveDropdown(null);
+  }, []);
+
+  const megaMenuRef = useOutsideClick(closeDropdown);
+
+  const handleDropdownEnter = () => {
+    if (closeTimer) {
+      clearTimeout(closeTimer);
+      setCloseTimer(null);
+    }
+  };
+
+  const handleDropdownLeave = () => {
+    // Longer delay to allow users to navigate to dropdown content
+    const timer = setTimeout(() => {
+      closeDropdown();
+    }, 300);
+    setCloseTimer(timer);
+  };
+
+  const handleDropdownToggle = (categoryId) => {
+    if (activeDropdown === categoryId) {
+      closeDropdown();
+    } else {
+      setActiveDropdown(categoryId);
+    }
+  };
+
+  const handleDropdownKeyDown = (e, categoryId) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleDropdownToggle(categoryId);
+    } else if (e.key === 'Escape') {
+      closeDropdown();
+    }
+  };
+  
+  // FIX 3: Enhanced link click handler that delays dropdown closing to allow navigation
+  const handleLinkClick = () => {
+    // Add small delay to ensure navigation happens before dropdown closes
+    setTimeout(() => {
+      closeDropdown();
+    }, 100);
+  };
 
   // Enhanced mega menu structure matching Poorvika's comprehensive layout
   const megaMenuCategories = [
     {
       id: 1,
       name: "Mobiles & Accessories",
-      path: "/products/smartphones",
+      path: "/category/smartphones",
       banners: [
         {
           image: "/mobile1.png",
           title: "Latest iPhones",
           subtitle: "Up to 25% OFF",
           buttonText: "Shop Now",
-          link: "/products/smartphones?brand=Apple"
+          link: "/category/smartphones?brand=Apple"
         },
         {
           image: "/accessories.png",
           title: "Mobile Accessories",
           subtitle: "Starting ₹99",
           buttonText: "Explore",
-          link: "/products/accessories"
+          link: "/category/mobile-accessories"
         }
       ],
       subcategories: [
         {
           title: "Smartphones",
           items: [
-            { name: "Apple iPhone", path: "/products/smartphones?brand=Apple", hot: true },
-            { name: "Samsung Galaxy", path: "/products/smartphones?brand=Samsung", popular: true },
-            { name: "Xiaomi Redmi", path: "/products/smartphones?brand=MI" },
-            { name: "OnePlus", path: "/products/smartphones?brand=Oneplus" },
-            { name: "Oppo", path: "/products/smartphones?brand=Oppo" },
-            { name: "Vivo", path: "/products/smartphones?brand=Vivo" },
-            { name: "Nothing Phone", path: "/products/smartphones?brand=Nothing", new: true },
-            { name: "Motorola", path: "/products/smartphones?brand=Motorola" },
+            { name: "Apple iPhone", path: "/category/smartphones?brand=Apple", hot: true },
+            { name: "Samsung Galaxy", path: "/category/smartphones?brand=Samsung", popular: true },
+            { name: "Xiaomi Redmi", path: "/category/smartphones?brand=MI" },
+            { name: "OnePlus", path: "/category/smartphones?brand=Oneplus" },
+            { name: "Oppo", path: "/category/smartphones?brand=Oppo" },
+            { name: "Vivo", path: "/category/smartphones?brand=Vivo" },
+            { name: "Nothing Phone", path: "/category/smartphones?brand=Nothing", new: true },
+            { name: "Motorola", path: "/category/smartphones?brand=Motorola" },
           ],
         },
         {
           title: "Mobile Accessories", 
           items: [
-            { name: "Cases & Covers", path: "/products/accessories?type=cases", popular: true },
-            { name: "Screen Protectors", path: "/products/accessories?type=screen-guards" },
-            { name: "Chargers & Cables", path: "/products/accessories?type=chargers" },
-            { name: "Power Banks", path: "/products/accessories?type=powerbanks" },
-            { name: "Mobile Holders", path: "/products/accessories?type=holders" },
-            { name: "Headphones", path: "/products/accessories?type=headphones" },
-            { name: "Memory Cards", path: "/products/accessories?type=memory" },
-            { name: "Bluetooth Speakers", path: "/products/accessories?type=speakers" },
+            { name: "Cases & Covers", path: "/category/mobile-accessories?type=cases", popular: true },
+            { name: "Screen Protectors", path: "/category/mobile-accessories?type=screen-guards" },
+            { name: "Chargers & Cables", path: "/category/mobile-accessories?type=chargers" },
+            { name: "Power Banks", path: "/category/mobile-accessories?type=powerbanks" },
+            { name: "Mobile Holders", path: "/category/mobile-accessories?type=holders" },
+            { name: "Headphones", path: "/category/mobile-accessories?type=headphones" },
+            { name: "Memory Cards", path: "/category/mobile-accessories?type=memory" },
+            { name: "Bluetooth Speakers", path: "/category/mobile-accessories?type=speakers" },
           ],
         },
         {
           title: "By Price Range",
           items: [
-            { name: "Under ₹15,000", path: "/products/smartphones?price_max=15000" },
-            { name: "₹15,000 - ₹25,000", path: "/products/smartphones?price_min=15000&price_max=25000" },
-            { name: "₹25,000 - ₹50,000", path: "/products/smartphones?price_min=25000&price_max=50000" },
-            { name: "Above ₹50,000", path: "/products/smartphones?price_min=50000", premium: true },
+            { name: "Under ₹15,000", path: "/category/smartphones?priceMax=15000" },
+            { name: "₹15,000 - ₹25,000", path: "/category/smartphones?priceMin=15000&priceMax=25000" },
+            { name: "₹25,000 - ₹50,000", path: "/category/smartphones?priceMin=25000&priceMax=50000" },
+            { name: "Above ₹50,000", path: "/category/smartphones?priceMin=50000", premium: true },
           ],
         },
         {
           title: "Popular Brands",
           items: [
-            { name: "Apple Store", path: "/products/smartphones?brand=Apple", premium: true },
-            { name: "Samsung", path: "/products/smartphones?brand=Samsung" },
-            { name: "Xiaomi", path: "/products/smartphones?brand=MI" },
-            { name: "OnePlus", path: "/products/smartphones?brand=Oneplus" },
-            { name: "Realme", path: "/products/smartphones?brand=Realme" },
-            { name: "iQOO", path: "/products/smartphones?brand=iQOO", hot: true },
+            { name: "Apple Store", path: "/category/smartphones?brand=Apple", premium: true },
+            { name: "Samsung", path: "/category/smartphones?brand=Samsung" },
+            { name: "Xiaomi", path: "/category/smartphones?brand=MI" },
+            { name: "OnePlus", path: "/category/smartphones?brand=Oneplus" },
+            { name: "Realme", path: "/category/smartphones?brand=Realme" },
+            { name: "iQOO", path: "/category/smartphones?brand=iQOO", hot: true },
           ],
         },
       ],
@@ -116,67 +196,67 @@ const Header = () => {
     {
       id: 2,
       name: "Computers & Tablets",
-      path: "/products/laptops",
+      path: "/category/laptops",
       banners: [
         {
           image: "/laptops.png",
           title: "Gaming Laptops",
           subtitle: "Up to 30% OFF",
           buttonText: "Shop Now",
-          link: "/products/laptops?type=gaming"
+          link: "/category/laptops?type=gaming"
         },
         {
           image: "/tablets1.png",
           title: "Premium Tablets", 
           subtitle: "Starting ₹15,999",
           buttonText: "Explore",
-          link: "/products/tablets"
+          link: "/category/tablets"
         }
       ],
       subcategories: [
         {
           title: "Laptops",
           items: [
-            { name: "MacBooks", path: "/products/laptops?brand=Apple", premium: true },
-            { name: "Gaming Laptops", path: "/products/laptops?type=gaming", hot: true },
-            { name: "Business Laptops", path: "/products/laptops?type=business" },
-            { name: "Student Laptops", path: "/products/laptops?type=student" },
-            { name: "2-in-1 Laptops", path: "/products/laptops?type=convertible" },
-            { name: "Ultrabooks", path: "/products/laptops?type=ultrabook" },
-            { name: "Workstations", path: "/products/laptops?type=workstation" },
+            { name: "MacBooks", path: "/category/laptops?brand=Apple", premium: true },
+            { name: "Gaming Laptops", path: "/category/laptops?type=gaming", hot: true },
+            { name: "Business Laptops", path: "/category/laptops?type=business" },
+            { name: "Student Laptops", path: "/category/laptops?type=student" },
+            { name: "2-in-1 Laptops", path: "/category/laptops?type=convertible" },
+            { name: "Ultrabooks", path: "/category/laptops?type=ultrabook" },
+            { name: "Workstations", path: "/category/laptops?type=workstation" },
           ],
         },
         {
           title: "Tablets & iPads",
           items: [
-            { name: "Apple iPad", path: "/products/tablets?brand=Apple", premium: true },
-            { name: "Samsung Galaxy Tab", path: "/products/tablets?brand=Samsung", popular: true },
-            { name: "Xiaomi Pad", path: "/products/tablets?brand=MI" },
-            { name: "OnePlus Pad", path: "/products/tablets?brand=Oneplus", new: true },
-            { name: "Realme Pad", path: "/products/tablets?brand=Realme" },
-            { name: "Lenovo Tab", path: "/products/tablets?brand=Lenovo" },
+            { name: "Apple iPad", path: "/category/tablets?brand=Apple", premium: true },
+            { name: "Samsung Galaxy Tab", path: "/category/tablets?brand=Samsung", popular: true },
+            { name: "Xiaomi Pad", path: "/category/tablets?brand=MI" },
+            { name: "OnePlus Pad", path: "/category/tablets?brand=Oneplus", new: true },
+            { name: "Realme Pad", path: "/category/tablets?brand=Realme" },
+            { name: "Lenovo Tab", path: "/category/tablets?brand=Lenovo" },
           ],
         },
         {
           title: "Computer Accessories",
           items: [
-            { name: "Wireless Mouse", path: "/products/accessories?type=mouse" },
-            { name: "Mechanical Keyboards", path: "/products/accessories?type=keyboards", popular: true },
-            { name: "Laptop Bags", path: "/products/accessories?type=bags" },
-            { name: "Laptop Stands", path: "/products/accessories?type=stands" },
-            { name: "Webcams", path: "/products/accessories?type=webcams" },
-            { name: "USB Hubs", path: "/products/accessories?type=hubs" },
+            { name: "Wireless Mouse", path: "/category/laptop-accessories?type=mouse" },
+            { name: "Mechanical Keyboards", path: "/category/laptop-accessories?type=keyboards", popular: true },
+            { name: "Laptop Bags", path: "/category/laptop-accessories?type=bags" },
+            { name: "Laptop Stands", path: "/category/laptop-accessories?type=stands" },
+            { name: "Webcams", path: "/category/laptop-accessories?type=webcams" },
+            { name: "USB Hubs", path: "/category/laptop-accessories?type=hubs" },
           ],
         },
         {
           title: "By Brand",
           items: [
-            { name: "Apple", path: "/products/laptops?brand=Apple", premium: true },
-            { name: "HP", path: "/products/laptops?brand=HP" },
-            { name: "Dell", path: "/products/laptops?brand=Dell" },
-            { name: "Lenovo", path: "/products/laptops?brand=Lenovo" },
-            { name: "Asus", path: "/products/laptops?brand=Asus" },
-            { name: "Acer", path: "/products/laptops?brand=Acer" },
+            { name: "Apple", path: "/category/laptops?brand=Apple", premium: true },
+            { name: "HP", path: "/category/laptops?brand=HP" },
+            { name: "Dell", path: "/category/laptops?brand=Dell" },
+            { name: "Lenovo", path: "/category/laptops?brand=Lenovo" },
+            { name: "Asus", path: "/category/laptops?brand=Asus" },
+            { name: "Acer", path: "/category/laptops?brand=Acer" },
           ],
         },
       ],
@@ -184,19 +264,19 @@ const Header = () => {
     {
       id: 3,
       name: "TV & Audio",
-      path: "/products/televisions",
+      path: "/category/televisions",
       banners: [
         {
           image: "/tv1.png",
           title: "Smart TVs",
           subtitle: "Up to 40% OFF",
-          link: "/products/televisions"
+          link: "/category/televisions"
         },
         {
           image: "/accessories.png",
           title: "Audio Devices",
           subtitle: "Premium Sound",
-          link: "/products/audio"
+          link: "/category/audio"
         }
       ],
       subcategories: [
@@ -205,25 +285,25 @@ const Header = () => {
           items: [
             {
               name: "Xiaomi Smart TV",
-              path: "/products/televisions?brand=Xiaomi",
+              path: "/category/televisions?brand=Xiaomi",
               brands: ["Xiaomi"],
             },
             {
               name: "Mi TV",
-              path: "/products/televisions?brand=Mi",
+              path: "/category/televisions?brand=Mi",
               brands: ["Mi"],
             },
             {
               name: "Cellecor TV",
-              path: "/products/televisions?brand=Cellecor",
+              path: "/category/televisions?brand=Cellecor",
               brands: ["Cellecor"],
             },
-            { name: "4K TVs", path: "/products/televisions?resolution=4K" },
+            { name: "4K TVs", path: "/category/televisions?resolution=4K" },
             {
               name: "Full HD TVs",
-              path: "/products/televisions?resolution=Full HD",
+              path: "/category/televisions?resolution=Full HD",
             },
-            { name: "Android TVs", path: "/products/televisions?os=Android" },
+            { name: "Android TVs", path: "/category/televisions?os=Android" },
           ],
         },
         {
@@ -231,17 +311,17 @@ const Header = () => {
           items: [
             {
               name: "Bluetooth Speakers",
-              path: "/products/speakers?type=bluetooth",
+              path: "/category/audio?type=bluetooth",
             },
             {
               name: "Wireless Speakers",
-              path: "/products/speakers?type=wireless",
+              path: "/category/audio?type=wireless",
             },
             {
               name: "Portable Speakers",
-              path: "/products/speakers?type=portable",
+              path: "/category/audio?type=portable",
             },
-            { name: "Home Audio", path: "/products/speakers?type=home-audio" },
+            { name: "Home Audio", path: "/category/audio?type=home-audio" },
           ],
         },
         {
@@ -249,32 +329,32 @@ const Header = () => {
           items: [
             {
               name: "JBL",
-              path: "/products/speakers?brand=JBL",
+              path: "/category/audio?brand=JBL",
               brands: ["JBL"],
             },
             {
               name: "boAt",
-              path: "/products/speakers?brand=Boat",
+              path: "/category/audio?brand=Boat",
               brands: ["Boat"],
             },
             {
               name: "Zebronics",
-              path: "/products/speakers?brand=Zebronics",
+              path: "/category/audio?brand=Zebronics",
               brands: ["Zebronics"],
             },
             {
               name: "Digitek",
-              path: "/products/speakers?brand=Digiteck",
+              path: "/category/audio?brand=Digiteck",
               brands: ["Digiteck"],
             },
             {
               name: "Edifier",
-              path: "/products/speakers?brand=Edifier",
+              path: "/category/audio?brand=Edifier",
               brands: ["Edifier"],
             },
             {
               name: "Ultra Prolink",
-              path: "/products/speakers?brand=Ultra Prolink",
+              path: "/category/audio?brand=Ultra Prolink",
               brands: ["Ultra Prolink"],
             },
           ],
@@ -284,83 +364,45 @@ const Header = () => {
     {
       id: 4,
       name: "Smart Technology",
-      path: "/products/smartwatches",
+      path: "/category/smartwatches",
       banners: [
         {
           image: "/accessories.png",
           title: "Smart Watches",
           subtitle: "Latest Collection",
-          link: "/products/smartwatches"
+          link: "/category/smartwatches"
         },
         {
           image: "/mobile1.png",
           title: "Wireless Earbuds",
           subtitle: "Premium Audio",
-          link: "/products/earbuds"
+          link: "/category/earbuds"
         }
       ],
       subcategories: [
         {
           title: "Wearables",
           items: [
-            { name: "Smartwatches", path: "/products/smartwatches" },
-            { name: "Fitness Bands", path: "/products/fitness-bands" },
-            { name: "Wireless Earbuds", path: "/products/earbuds" },
-            { name: "Smart Rings", path: "/products/smart-rings" },
+            { name: "Smartwatches", path: "/category/smartwatches" },
+            { name: "Fitness Bands", path: "/category/fitness-bands" },
+            { name: "Wireless Earbuds", path: "/category/earbuds" },
+            { name: "Smart Rings", path: "/category/smart-rings" },
           ],
         },
         {
           title: "Smart Home",
           items: [
-            { name: "Smart Speakers", path: "/products/smart-speakers" },
-            { name: "Smart Lights", path: "/products/smart-lights" },
-            { name: "Smart Plugs", path: "/products/smart-plugs" },
-            { name: "Security Cameras", path: "/products/security-cameras" },
+            { name: "Smart Speakers", path: "/category/smart-speakers" },
+            { name: "Smart Lights", path: "/category/smart-lights" },
+            { name: "Smart Plugs", path: "/category/smart-plugs" },
+            { name: "Security Cameras", path: "/category/security-cameras" },
           ],
         },
       ],
     },
   ];
 
-  // Enhanced dropdown interactions with keyboard support
-  const handleDropdownClick = (categoryId) => {
-    if (activeDropdown === categoryId) {
-      setActiveDropdown(null); // Close if same dropdown is clicked
-    } else {
-      setActiveDropdown(categoryId); // Open new dropdown
-    }
-  };
-
-  // Enhanced keyboard navigation support
-  const handleDropdownKeyDown = (event, categoryId) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      handleDropdownClick(categoryId);
-    } else if (event.key === 'Escape') {
-      setActiveDropdown(null);
-    }
-  };
-
-  // Optional: Handle dropdown mouse enter/leave for enhanced UX
-  const handleDropdownEnter = (categoryId) => {
-    // Keep dropdown open on mouse enter (prevents accidental closes)
-    if (activeDropdown === categoryId) {
-      // Optional: You can add any hover enhancement logic here
-    }
-  };
-
-  const handleDropdownLeave = () => {
-    // Optional: Add a slight delay before closing to prevent flickering
-    // For now, we'll keep it simple since we're using click-based dropdowns
-    // You can uncomment the timeout below if you want delayed closing
-    // setTimeout(() => {
-    //   if (activeDropdown) {
-    //     setActiveDropdown(null);
-    //   }
-    // }, 200);
-  };
-
-  // Fetch products to get categories when component mounts
+  // Fetch product to get categories when component mounts
   useEffect(() => {
     if (!productsInitialized.current) {
       productsInitialized.current = true;
@@ -368,7 +410,7 @@ const Header = () => {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Enhanced close suggestions and dropdown when clicking outside
+  // FIX 4: Simplified useEffect with proper dropdown closing
   useEffect(() => {
     const handleClickOutside = (event) => {
       const isClickOutsideDesktop =
@@ -383,16 +425,27 @@ const Header = () => {
         setShowSuggestions(false);
       }
 
-      // Enhanced dropdown closing with better targeting
-      if (!event.target.closest('.dropdown-container') && !event.target.closest('[aria-haspopup="true"]')) {
-        setActiveDropdown(null);
+      // Enhanced dropdown closing with better targeting and navigation link detection
+      const isDropdownArea = event.target.closest('.dropdown-container') || 
+                             event.target.closest('[aria-haspopup="true"]') ||
+                             event.target.closest('.mega-dropdown');
+      
+      const isNavigationLink = event.target.closest('a[href]');
+      
+      if (!isDropdownArea) {
+        if (isNavigationLink) {
+          // Delay closing when clicking navigation links to allow navigation
+          setTimeout(() => closeDropdown(), 100);
+        } else {
+          closeDropdown();
+        }
       }
     };
 
     const handleKeyDown = (event) => {
       // Close dropdown on Escape key
       if (event.key === 'Escape') {
-        setActiveDropdown(null);
+        closeDropdown();
         setShowSuggestions(false);
       }
     };
@@ -404,7 +457,7 @@ const Header = () => {
       document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, []);
+  }, [closeDropdown]);
 
   // Update search suggestions when query changes
   useEffect(() => {
@@ -422,15 +475,17 @@ const Header = () => {
 
   // Fetch cart and wishlist data when component mounts or authentication state changes
   useEffect(() => {
-    if (isAuthenticated && !cartWishlistInitialized.current) {
+    const userIsAuthenticated = isAuthenticated || isAdminAuth;
+    
+    if (userIsAuthenticated && !cartWishlistInitialized.current) {
       cartWishlistInitialized.current = true;
       fetchCart();
       fetchWishlist();
-    } else if (!isAuthenticated) {
+    } else if (!userIsAuthenticated) {
       // Reset the initialization flag when user logs out
       cartWishlistInitialized.current = false;
     }
-  }, [isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, isAdminAuth]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const getUserLocation = () => {
       if (navigator.geolocation) {
@@ -526,10 +581,11 @@ const Header = () => {
             "linear-gradient(to right, var(--brand-primary), var(--brand-primary-hover))",
         }}
       >
-        <div className="container mx-auto px-2 sm:px-3">
-          <div className="flex items-center justify-between py-4">
+  <div className="container mx-auto px-4">
+          <div className="flex items-center justify-between py-4 gap-4">
+            {/* Mobile Menu Button */}
             <button
-              className="lg:hidden p-2 rounded-full hover:bg-white/10 transition-colors"
+              className="lg:hidden p-2 rounded-full hover:bg-white/10 transition-colors flex-shrink-0"
               onClick={() => setIsMenuOpen(!isMenuOpen)}
               aria-label={isMenuOpen ? "Close menu" : "Open menu"}
             >
@@ -545,17 +601,21 @@ const Header = () => {
                 />
               )}
             </button>
-            {/* Logo with enhanced animation */}
-            <Link
-              to={ROUTES.HOME}
-              className="flex items-center transform hover:scale-105 transition duration-300 ease-in-out"
-            >
-              <Logo linkWrapper={false} titleColor="white" />
-            </Link>
-            {/* Enhanced Search Bar with animated focus state */}
-            <div className="hidden md:block flex-1 max-w-2xl mx-6">
+            
+            {/* Enhanced Logo Section with better spacing */}
+            <div className="flex-shrink-0">
+              <Link
+                to={ROUTES.HOME}
+                className="flex items-center transform hover:scale-105 transition duration-300 ease-in-out"
+              >
+                <Logo linkWrapper={false} />
+              </Link>
+            </div>
+            
+            {/* Enhanced Search Bar with better flex distribution */}
+            <div className="hidden md:flex flex-1 max-w-3xl mx-8">
               <div
-                className={`relative group ${
+                className={`relative group w-full ${
                   isSearchFocused ? "ring-4 ring-white/20 rounded-full" : ""
                 }`}
               >
@@ -661,8 +721,31 @@ const Header = () => {
                 )}
               </div>
             </div>
-            {/* Right Header Menu with enhanced animations */}
-            <div className="flex items-center gap-4 md:gap-6">
+            {/* Enhanced Right Header Menu with improved spacing */}
+            <div className="flex items-center gap-3 md:gap-5 lg:gap-6 flex-shrink-0">
+              {/* Admin quick access (visible to admins only) */}
+              {isAdminAuth && (
+                <Link
+                  to="/admin/dashboard"
+                  className="hidden sm:flex flex-col items-center transition-all duration-300 hover:translate-y-[-2px] group"
+                  title="Go to Admin Dashboard"
+                >
+                  <div className="relative">
+                    <div className="absolute -inset-1.5 bg-white/10 rounded-full blur-md group-hover:bg-white/20 transition-all duration-300 opacity-0 group-hover:opacity-100"></div>
+                    <FiSettings
+                      className="text-xl relative z-10"
+                      style={{ color: "var(--text-on-brand)" }}
+                    />
+                  </div>
+                  <p
+                    className="text-xs font-semibold mt-1"
+                    style={{ color: "var(--text-on-brand)" }}
+                  >
+                    Admin
+                  </p>
+                </Link>
+              )}
+              {/* Location */}
               <div className="group flex flex-col items-center cursor-pointer transition-all duration-300 hover:translate-y-[-2px] relative">
                 <div className="relative">
                   <div className="absolute -inset-1.5 bg-white/10 rounded-full blur-md group-hover:bg-white/20 transition-all duration-300 opacity-0 group-hover:opacity-100"></div>
@@ -671,27 +754,84 @@ const Header = () => {
                     style={{ color: "var(--text-on-brand)" }}
                   />
                 </div>
-                <div className="text-xs mt-1">
+                <div className="text-xs mt-1 text-center">
                   <p
-                    className="text-white/80 text-center"
+                    className="text-white/80"
                     style={{ color: "var(--text-on-brand-muted)" }}
                   >
                     Delivery to
                   </p>
                   <p
-                    className="font-semibold"
+                    className="font-semibold truncate max-w-20"
                     style={{ color: "var(--text-on-brand)" }}
                   >
                     {location.loading ? (
                       <span className="inline-block w-16 h-3 bg-white/20 rounded-full animate-pulse"></span>
                     ) : location.error ? (
-                      "Error fetching location"
+                      "Error"
                     ) : (
                       location.city
                     )}
                   </p>
                 </div>
               </div>
+              
+              {/* Wishlist */}
+              <Link
+                to={ROUTES.WISHLIST}
+                className="hidden sm:flex flex-col items-center transition-all duration-300 hover:translate-y-[-2px] group"
+              >
+                <div className="relative">
+                  <div className="absolute -inset-1.5 bg-white/10 rounded-full blur-md group-hover:bg-white/20 transition-all duration-300 opacity-0 group-hover:opacity-100"></div>
+                  <FiHeart
+                    className="text-xl relative z-10"
+                    style={{ color: "var(--text-on-brand)" }}
+                  />
+                  <span
+                    className="absolute -top-2 -right-2 z-20 text-xs rounded-full h-5 w-5 flex items-center justify-center font-bold shadow-lg animate-pulse"
+                    style={{
+                      backgroundColor: "var(--bg-primary)",
+                      color: "var(--brand-primary)",
+                      boxShadow: "0 0 10px rgba(255,255,255,0.3)",
+                    }}
+                  >
+                    {wishlistItems.length}
+                  </span>
+                </div>
+                <p
+                  className="text-xs font-semibold mt-1"
+                  style={{ color: "var(--text-on-brand)" }}
+                >
+                  Wishlist
+                </p>
+              </Link>
+
+              {/* Wallet Component */}
+              <div className="hidden sm:flex flex-col items-center">
+                <WalletComponent />
+              </div>
+              
+              {/* Orders */}
+              <Link
+                to={ROUTES.ORDERS}
+                className="hidden sm:flex flex-col items-center transition-all duration-300 hover:translate-y-[-2px] group"
+              >
+                <div className="relative">
+                  <div className="absolute -inset-1.5 bg-white/10 rounded-full blur-md group-hover:bg-white/20 transition-all duration-300 opacity-0 group-hover:opacity-100"></div>
+                  <FiCalendar
+                    className="text-xl relative z-10"
+                    style={{ color: "var(--text-on-brand)" }}
+                  />
+                </div>
+                <p
+                  className="text-xs font-semibold mt-1"
+                  style={{ color: "var(--text-on-brand)" }}
+                >
+                  Orders
+                </p>
+              </Link>
+              
+              {/* Cart */}
               <Link
                 to={ROUTES.CART}
                 className="flex flex-col items-center transition-all duration-300 hover:translate-y-[-2px] group"
@@ -720,249 +860,37 @@ const Header = () => {
                   ₹ {totalAmount.toFixed(2)}
                 </p>
               </Link>
-              {/* Enhanced User Authentication Button */}
-              {isAuthenticated ? (
-                <div className="relative group dropdown-container">
-                  {/* Authenticated User Button - Enhanced */}
-                  <button
-                    onClick={() => setActiveDropdown(activeDropdown === 'user' ? null : 'user')}
-                    className="flex flex-col items-center transition-all duration-300 hover:translate-y-[-2px] group relative"
-                    aria-haspopup="true"
-                    aria-expanded={activeDropdown === 'user'}
-                  >
-                    {/* Enhanced Avatar with Glow Effect */}
-                    <div className="relative">
-                      <div className="absolute -inset-2 bg-gradient-to-r from-blue-400 via-purple-500 to-pink-500 rounded-full blur-md group-hover:blur-lg transition-all duration-300 opacity-20 group-hover:opacity-40 animate-pulse"></div>
-                      <div 
-                        className="w-9 h-9 rounded-full flex items-center justify-center relative z-10 border-2 shadow-lg group-hover:shadow-xl transition-all duration-300 font-bold text-sm"
-                        style={{ 
-                          backgroundColor: 'var(--brand-primary)',
-                          borderColor: 'var(--text-on-brand)',
-                          color: 'var(--text-on-brand)',
-                          boxShadow: '0 4px 20px rgba(0,0,0,0.15), 0 0 0 2px rgba(255,255,255,0.1)'
-                        }}
-                      >
-                        {user?.first_name ? user.first_name.charAt(0).toUpperCase() : <FiUser className="text-base" />}
-                      </div>
-                      {/* Enhanced Online Indicator */}
-                      <div 
-                        className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 shadow-sm animate-pulse"
-                        style={{ 
-                          backgroundColor: '#10B981',
-                          borderColor: 'var(--bg-primary)',
-                          boxShadow: '0 0 8px rgba(16, 185, 129, 0.4)'
-                        }}
-                      ></div>
-                    </div>
-                    <div className="text-xs mt-1.5">
-                      <p
-                        className="font-semibold max-w-16 truncate group-hover:text-blue-200 transition-colors duration-300"
-                        style={{ color: "var(--text-on-brand)" }}
-                      >
-                        {user?.first_name || "Account"}
-                      </p>
-                      {/* User Type Badge */}
-                      <p className="text-xs opacity-80 capitalize" style={{ color: "var(--text-on-brand)" }}>
-                        {user?.user_type?.replace('_', ' ') || 'User'}
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* Enhanced User Dropdown Menu */}
-                  {activeDropdown === 'user' && (
-                    <div className="dropdown-container absolute right-0 top-full mt-2 w-72 rounded-xl shadow-2xl border z-50 backdrop-blur-sm animate-fadeIn"
-                         style={{ 
-                           backgroundColor: 'var(--bg-primary)',
-                           borderColor: 'var(--border-primary)',
-                           boxShadow: '0 20px 40px rgba(0,0,0,0.15), 0 0 0 1px rgba(255,255,255,0.05)',
-                         }}>
-                      {/* Enhanced User Info Header */}
-                      <div className="px-5 py-4 border-b"
-                           style={{ borderColor: 'var(--border-primary)' }}>
-                        <div className="flex items-center space-x-3">
-                          <div 
-                            className="w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg shadow-lg"
-                            style={{ 
-                              backgroundColor: 'var(--brand-primary)',
-                              color: 'var(--text-on-brand)',
-                              background: 'linear-gradient(135deg, var(--brand-primary), var(--brand-secondary))'
-                            }}
-                          >
-                            {user?.first_name ? user.first_name.charAt(0).toUpperCase() : <FiUser />}
-                          </div>
-                          <div className="flex-1">
-                            <p className="font-bold text-base" style={{ color: 'var(--text-primary)' }}>
-                              {user?.first_name} {user?.last_name}
-                            </p>
-                            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                              {user?.email}
-                            </p>
-                            <div className="flex items-center space-x-2 mt-1">
-                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold shadow-sm"
-                                    style={{ 
-                                      backgroundColor: 'var(--brand-secondary)',
-                                      color: 'var(--text-on-brand)'
-                                    }}>
-                                {user?.user_type?.replace('_', ' ').toUpperCase() || 'USER'}
-                              </span>
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
-                                    style={{ 
-                                      backgroundColor: '#10B981',
-                                      color: 'white'
-                                    }}>
-                                ● Online
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Enhanced Menu Items */}
-                      <div className="py-2">
-                        <Link
-                          to="/profile"
-                          onClick={() => setActiveDropdown(null)}
-                          className="flex items-center px-5 py-3 text-sm hover:bg-opacity-50 transition-all duration-200 group"
-                          style={{ color: 'var(--text-primary)' }}
-                        >
-                          <div className="w-8 h-8 rounded-lg flex items-center justify-center mr-3 group-hover:scale-110 transition-transform duration-200"
-                               style={{ backgroundColor: 'var(--brand-primary)20' }}>
-                            <FiUser className="text-brand-primary" style={{ color: 'var(--brand-primary)' }} />
-                          </div>
-                          <div>
-                            <p className="font-medium">My Profile</p>
-                            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>View and edit your information</p>
-                          </div>
-                        </Link>
-
-                        <Link
-                          to="/profile/addresses"
-                          onClick={() => setActiveDropdown(null)}
-                          className="flex items-center px-5 py-3 text-sm hover:bg-opacity-50 transition-all duration-200 group"
-                          style={{ color: 'var(--text-primary)' }}
-                        >
-                          <div className="w-8 h-8 rounded-lg flex items-center justify-center mr-3 group-hover:scale-110 transition-transform duration-200"
-                               style={{ backgroundColor: 'var(--brand-primary)20' }}>
-                            <FiMapPin className="text-brand-primary" style={{ color: 'var(--brand-primary)' }} />
-                          </div>
-                          <div>
-                            <p className="font-medium">My Addresses</p>
-                            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Manage delivery addresses</p>
-                          </div>
-                        </Link>
-                        
-                        {user?.user_type === 'admin' && (
-                          <Link
-                            to="/admin/dashboard"
-                            onClick={() => setActiveDropdown(null)}
-                            className="flex items-center px-5 py-3 text-sm hover:bg-opacity-50 transition-all duration-200 group"
-                            style={{ color: 'var(--text-primary)' }}
-                          >
-                            <div className="w-8 h-8 rounded-lg flex items-center justify-center mr-3 group-hover:scale-110 transition-transform duration-200"
-                                 style={{ backgroundColor: '#EF444420' }}>
-                              <div className="w-5 h-5 rounded bg-red-500 flex items-center justify-center text-white text-xs font-bold">A</div>
-                            </div>
-                            <div>
-                              <p className="font-medium">Admin Dashboard</p>
-                              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Manage system and users</p>
-                            </div>
-                          </Link>
-                        )}
-                        
-                        {user?.user_type === 'delivery_partner' && (
-                          <Link
-                            to="/delivery/dashboard"
-                            onClick={() => setActiveDropdown(null)}
-                            className="flex items-center px-5 py-3 text-sm hover:bg-opacity-50 transition-all duration-200 group"
-                            style={{ color: 'var(--text-primary)' }}
-                          >
-                            <div className="w-8 h-8 rounded-lg flex items-center justify-center mr-3 group-hover:scale-110 transition-transform duration-200"
-                                 style={{ backgroundColor: '#3B82F620' }}>
-                              <div className="w-5 h-5 rounded bg-blue-500 flex items-center justify-center text-white text-xs font-bold">D</div>
-                            </div>
-                            <div>
-                              <p className="font-medium">Delivery Dashboard</p>
-                              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Manage your deliveries</p>
-                            </div>
-                          </Link>
-                        )}
-
-                        <Link
-                          to="/orders"
-                          onClick={() => setActiveDropdown(null)}
-                          className="flex items-center px-5 py-3 text-sm hover:bg-opacity-50 transition-all duration-200 group"
-                          style={{ color: 'var(--text-primary)' }}
-                        >
-                          <div className="w-8 h-8 rounded-lg flex items-center justify-center mr-3 group-hover:scale-110 transition-transform duration-200"
-                               style={{ backgroundColor: 'var(--brand-secondary)20' }}>
-                            <FiCalendar className="text-brand-secondary" style={{ color: 'var(--brand-secondary)' }} />
-                          </div>
-                          <div>
-                            <p className="font-medium">Order History</p>
-                            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Track your purchases</p>
-                          </div>
-                        </Link>
-
-                        <div className="border-t my-2" style={{ borderColor: 'var(--border-primary)' }}></div>
-                        
-                        <button
-                          onClick={() => {
-                            logout();
-                            setActiveDropdown(null);
-                            navigate('/');
-                          }}
-                          className="flex items-center w-full px-5 py-3 text-sm text-red-600 hover:bg-red-50 transition-all duration-200 group"
-                        >
-                          <div className="w-8 h-8 rounded-lg flex items-center justify-center mr-3 group-hover:scale-110 transition-transform duration-200"
-                               style={{ backgroundColor: '#EF444420' }}>
-                            <FiX className="text-red-600" />
-                          </div>
-                          <div>
-                            <p className="font-medium">Sign Out</p>
-                            <p className="text-xs opacity-80">Logout from your account</p>
-                          </div>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                /* Enhanced Unauthenticated User Button */
-                <Link
-                  to="/unified-login"
-                  className="flex flex-col items-center transition-all duration-300 hover:translate-y-[-2px] group relative"
-                >
-                  <div className="relative">
-                    <div className="absolute -inset-1.5 bg-gradient-to-r from-blue-400 to-purple-500 rounded-full blur-md group-hover:blur-lg transition-all duration-300 opacity-0 group-hover:opacity-30"></div>
-                    <div
-                      className="w-9 h-9 rounded-full flex items-center justify-center relative z-10 border-2 group-hover:border-blue-300 transition-all duration-300 shadow-lg group-hover:shadow-xl"
-                      style={{ 
-                        backgroundColor: 'var(--bg-primary)',
-                        borderColor: 'var(--text-on-brand)',
-                        color: 'var(--text-on-brand)'
-                      }}
-                    >
-                      <FiUser
-                        className="text-xl transition-transform duration-300 group-hover:scale-110"
-                      />
-                    </div>
-                  </div>
-                  <div className="text-xs mt-1.5 text-center">
-                    <p
-                      className="font-semibold group-hover:text-blue-200 transition-colors duration-300"
-                      style={{ color: "var(--text-on-brand)" }}
-                    >
-                      Sign In
-                    </p>
-                    <p className="text-xs opacity-80" style={{ color: "var(--text-on-brand)" }}>
-                      Login / Register
-                    </p>
-                  </div>
-                </Link>
-              )}
               
-              {/* Theme Toggle */}
-              <div className="flex flex-col items-center justify-center">
+              {/* User Profile */}
+              <Link
+                to={isAdminAuth ? "/admin/profile" : (isAuthenticated ? "/profile" : ROUTES.LOGIN)}
+                className="flex flex-col items-center transition-all duration-300 hover:translate-y-[-2px] group"
+              >
+                <div className="relative">
+                  <div className="absolute -inset-1.5 bg-white/10 rounded-full blur-md group-hover:bg-white/20 transition-all duration-300 opacity-0 group-hover:opacity-100"></div>
+                  <FiUser
+                    className="text-xl relative z-10"
+                    style={{ color: "var(--text-on-brand)" }}
+                  />
+                </div>
+                <div className="text-xs mt-1 text-center">
+                  <p
+                    className="font-semibold truncate max-w-20"
+                    style={{ color: "var(--text-on-brand)" }}
+                  >
+                    {(isAuthenticated || isAdminAuth) ? "Account" : "Sign In"}
+                  </p>
+                </div>
+              </Link>
+              
+              {/* Divider */}
+              <div
+                className="hidden md:block w-px h-8 mx-2"
+                style={{ backgroundColor: "var(--text-on-brand-muted)" }}
+              ></div>
+              
+              {/* Enhanced Theme Toggle */}
+              <div className="flex flex-col items-center justify-center transition-all duration-300 hover:translate-y-[-2px] relative z-50">
                 <ThemeToggle />
               </div>
             </div>
@@ -1081,7 +1009,7 @@ const Header = () => {
           zIndex: 40,
         }}
       >
-        <div className="container mx-auto px-2 sm:px-3 relative">
+  <div className="container mx-auto px-4 relative">
           <ul
             className="hidden lg:flex items-center justify-between py-3.5"
             style={{ overflow: "visible" }}
@@ -1093,7 +1021,7 @@ const Header = () => {
                 style={{ position: "relative" }}
               >
                 <button
-                  onClick={() => handleDropdownClick(category.id)}
+                  onClick={() => handleDropdownToggle(category.id)}
                   onKeyDown={(e) => handleDropdownKeyDown(e, category.id)}
                   className="text-sm font-semibold transition-all duration-300 relative group py-2 px-3 flex items-center rounded-lg transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-opacity-50"
                   style={{
@@ -1145,7 +1073,7 @@ const Header = () => {
             {/* Browse All Categories Link */}
             <li className="whitespace-nowrap px-3">
               <Link
-                to="/products"
+                to="/category"
                 className="text-sm font-semibold transition-all duration-300 relative group py-2 px-3 rounded-lg transform hover:scale-105"
                 style={{
                   color: "var(--text-primary)",
@@ -1172,7 +1100,8 @@ const Header = () => {
           {/* Premium Poorvika-Style Mega Dropdown Menu - Ultra-Modern Enhanced UI */}
           {activeDropdown && (
             <div
-              className="absolute bg-white shadow-lg border-t-2"
+              ref={megaMenuRef}
+              className="absolute bg-white shadow-lg border-t-2 mega-dropdown"
               style={{
                 backgroundColor: "var(--bg-primary)",
                 borderTopColor: "var(--brand-primary)",
@@ -1188,7 +1117,7 @@ const Header = () => {
                 borderRadius: "0 0 8px 8px",
                 border: "1px solid var(--border-primary)",
               }}
-              onMouseEnter={() => handleDropdownEnter(activeDropdown)}
+              onMouseEnter={handleDropdownEnter}
               onMouseLeave={handleDropdownLeave}
             >
               <div className="px-8 py-6">
@@ -1213,7 +1142,7 @@ const Header = () => {
                             to={activeCategory.path}
                             className="hover:opacity-80 text-sm font-medium transition-opacity"
                             style={{ color: "var(--brand-primary)" }}
-                            onClick={() => setActiveDropdown(null)}
+                            onClick={handleLinkClick}
                           >
                             View All →
                           </Link>
@@ -1222,7 +1151,7 @@ const Header = () => {
 
                       <div className="grid grid-cols-12 gap-4 h-full min-h-[340px]">
                         {/* Left side - Categories with reduced spacing (8 columns) */}
-                        <div className="col-span-8 grid grid-cols-3 gap-4 pr-2">
+                        <div className="col-span-8 grid grid-cols-4 gap-4 pr-2">
                           {activeCategory.subcategories.map((subcategory, index) => (
                             <div key={index} className="space-y-2">
                               <h3 
@@ -1251,7 +1180,7 @@ const Header = () => {
                                         e.target.style.color = 'var(--text-secondary)';
                                         e.target.style.backgroundColor = '';
                                       }}
-                                      onClick={() => setActiveDropdown(null)}
+                                      onClick={handleLinkClick}
                                     >
                                       {item.name}
                                     </Link>
@@ -1263,7 +1192,7 @@ const Header = () => {
                         </div>
                         
                         {/* Right side - Banners with reduced spacing (4 columns) */}
-                        <div className="col-span-4 pl-4 border-l" style={{ borderColor: "var(--border-primary)" }}>
+                        <div className="col-span-4 pl-4 border-l hidden md:flex md:flex-col" style={{ borderColor: "var(--border-primary)" }}>
                           {(() => {
                             // Get admin-managed banners for this category
                             const adminBanners = getDropdownBanners(activeCategory.name);
@@ -1278,16 +1207,16 @@ const Header = () => {
                             }
                             
                             return (
-                              <div className="space-y-4">
+                              <div className="flex gap-4">
                                 {/* Two banners stacked vertically with proper aspect ratio */}
                                 {banners.slice(0, 2).map((banner, bannerIndex) => (
                                   <Link
                                     key={bannerIndex}
                                     to={banner.link || banner.buttonLink || activeCategory.path}
                                     className="block relative rounded-lg overflow-hidden hover:shadow-lg transition-shadow"
-                                    onClick={() => setActiveDropdown(null)}
+                                    onClick={handleLinkClick}
                                   >
-                                    <div className="aspect-[16/10] w-full relative" style={{
+                                    <div className="aspect-[16/10] w-full h-[400px] relative" style={{
                                       background: `linear-gradient(to bottom right, var(--brand-primary), var(--brand-primary-hover))`
                                     }}>
                                       <img
@@ -1372,7 +1301,6 @@ const Header = () => {
             <Logo
               size="small"
               linkWrapper={false}
-              titleColor="var(--text-primary)"
             />
             <button
               className="absolute top-4 right-4 p-2 rounded-full hover:bg-gray-100"

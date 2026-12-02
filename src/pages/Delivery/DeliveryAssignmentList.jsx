@@ -104,9 +104,9 @@ const DeliveryAssignmentList = () => {
     setFilteredAssignments(formattedDeliveries);
 
     console.log(
-      "DeliveryAssignmentList rendered",
-      assignments,
-      filteredAssignments
+      "DeliveryAssignmentList assignments loaded:",
+      formattedDeliveries.length,
+      "deliveries"
     );
   }, [assignedDeliveries, formatAddress]);
 

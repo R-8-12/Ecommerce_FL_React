@@ -1,5 +1,7 @@
 import { create } from "zustand";
-import api, { adminApi } from "../services/api";
+ //import api from "../services/api"; // Removed unused import
+import { adminApi } from "../services/api";
+
 
 export const usePageContentStore = create((set, get) => ({
   // State
@@ -15,10 +17,17 @@ export const usePageContentStore = create((set, get) => ({
     if (currentState.pages.length > 0) {
       return currentState.pages;
     }
+
+    if(get().pages && get().pages.length > 0) {
+      console.log("Using cached page content");
+      return get().pages;
+    }
     
     try {
       // Use the public endpoint instead of admin endpoint
+
       const response = await adminApi.get("/admin/content/pages/");
+    
       if (response.status === 200) {
         set({ pages: response.data.pages || [] });
         return response.data.pages;
@@ -32,6 +41,8 @@ export const usePageContentStore = create((set, get) => ({
   // Fetch page content from the API
   fetchPageContent: async (pagePath) => {
     set({ loading: true, error: null, content: null });
+
+    
     try {
       // Use the public endpoint to get page content
       const response = await adminApi.get(
@@ -54,14 +65,16 @@ export const usePageContentStore = create((set, get) => ({
     }
   },
 
-  // Check if a page exists
+  // Check if a page exists (use GET to avoid HEAD 405 on backend)
   checkPageExists: async (pagePath) => {
     try {
-      const response = await adminApi.head(
-        `/admin/content/pages/${pagePath.replace(/^\//, "")}/`
+      const response = await adminApi.get(
+        `/admin/content/pages/${pagePath.replace(/^\//, "")}/`,
+        { headers: { Accept: 'application/json' } }
       );
-      return response.status === 200;
-    } catch {
+      return response.status === 200 && !!response.data;
+  } catch {
+      // Treat 404 as not found; any other network error as not exists
       return false;
     }
   },

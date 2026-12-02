@@ -9,12 +9,12 @@ import {
   FiSettings,
   FiLogOut,
 } from "react-icons/fi";
-import { useUnifiedAuthStoreImproved } from "../../store/unifiedAuthStoreImproved";
+import { useAuthStore } from "../../store/useAuth";
 
 const AccountSidebar = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { logout } = useUnifiedAuthStoreImproved();
+  const { logout } = useAuthStore();
 
   const menuItems = [
     {
